@@ -165,9 +165,22 @@ function render() {
 
     const productOffers = offers
       .filter(offer => String(offer.product_id) === String(product.id))
-      .sort((a,b) => direction === "asc"
-        ? Number(a.price) - Number(b.price)
-        : Number(b.price) - Number(a.price));
+      .sort((a,b) => {
+        const aTotal = a.delivery_price == null
+          ? null
+          : Number(a.price) + Number(a.delivery_price);
+        const bTotal = b.delivery_price == null
+          ? null
+          : Number(b.price) + Number(b.delivery_price);
+
+        // Сначала предложения с известной доставкой: их итоговую цену можно сравнить честно.
+        if (aTotal === null && bTotal !== null) return 1;
+        if (aTotal !== null && bTotal === null) return -1;
+
+        const aValue = aTotal === null ? Number(a.price) : aTotal;
+        const bValue = bTotal === null ? Number(b.price) : bTotal;
+        return direction === "asc" ? aValue - bValue : bValue - aValue;
+      });
 
     card.appendChild(element("h3", "", "Предложения магазинов"));
 
@@ -198,24 +211,46 @@ function render() {
 
       item.appendChild(top);
 
+      const currency = offer.currency || "RUB";
+
       if (delivery !== null) {
         item.appendChild(element(
           "p", "muted",
-          "Доставка: " + delivery.toLocaleString("ru-RU") + " ₽"
+          "Доставка: " + delivery.toLocaleString("ru-RU") + " " + currency
         ));
 
         item.appendChild(element(
           "p", "muted",
-          "Итого: " + (price + delivery).toLocaleString("ru-RU") + " ₽"
+          "Итого с доставкой: " +
+          (price + delivery).toLocaleString("ru-RU") + " " + currency
+        ));
+      } else {
+        item.appendChild(element(
+          "p", "muted",
+          "Стоимость доставки нужно уточнить у продавца. Итоговая цена пока неизвестна."
         ));
       }
+
+      const availabilityLabels = {
+        in_stock: "В наличии",
+        available: "Доступен к заказу",
+        out_of_stock: "Нет в наличии",
+        preorder: "Предзаказ",
+        unknown: "Наличие не подтверждено"
+      };
+      item.appendChild(element(
+        "p",
+        "muted",
+        availabilityLabels[offer.availability] ||
+          "Наличие: " + (offer.availability || "не указано")
+      ));
 
       item.appendChild(element(
         "div",
         "status",
         offer.verified_at
-          ? "Последняя проверка: " +
-            new Date(offer.verified_at).toLocaleDateString("ru-RU")
+          ? "Цена проверена: " +
+            new Date(offer.verified_at).toLocaleString("ru-RU")
           : "Дата проверки цены не указана"
       ));
 
