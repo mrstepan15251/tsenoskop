@@ -12,36 +12,32 @@
 html,body{
   width:100%;
   max-width:100%;
-  overflow-x:hidden;
+  overflow-x:clip;
 }
-body{
-  min-width:0;
-}
-*,*::before,*::after{
-  min-width:0;
-}
-.container,main,header,footer,.product,.offer{
-  max-width:100%;
-}
-img,video,iframe{
-  max-width:100%;
-}
-.categories{
+body{min-width:0}
+*,*::before,*::after{min-width:0;box-sizing:border-box}
+.container,main,header,footer,.product,.offer,#products{
   width:100%;
   max-width:100%;
-  overscroll-behavior-x:contain;
-  touch-action:pan-x;
 }
-.offer-top{
+img,video,iframe,input,select,button{max-width:100%}
+.categories{
+  display:flex;
   flex-wrap:wrap;
-  overflow-wrap:anywhere;
-}
-.product,.offer,.notice,.muted,h1,h2,h3,p{
-  overflow-wrap:anywhere;
-}
-.search,select{
+  width:100%;
   max-width:100%;
+  overflow-x:hidden;
+  overscroll-behavior-x:none;
+  touch-action:pan-y;
 }
+.category{white-space:normal;max-width:100%}
+.toolbar{min-width:0;max-width:100%}
+.toolbar h2{flex:1 1 160px;overflow-wrap:anywhere}
+.toolbar select{flex:0 1 auto}
+.offer-top{flex-wrap:wrap;overflow-wrap:anywhere}
+.product,.offer,.notice,.muted,h1,h2,h3,p{overflow-wrap:anywhere}
+.search,select{width:auto;max-width:100%}
+.search{width:100%}
 
 *{box-sizing:border-box}
 body{margin:0;background:#071426;color:#f1f5f9;font-family:Arial,sans-serif}
