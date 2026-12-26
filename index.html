@@ -8,6 +8,41 @@
 <meta name="mitgo-verification" content="753be7aa-56ca-473b-a647-3ecc6c358aec" />
 <title>Ценоскоп — Найди дешевле</title>
 <style>
+/* Исправление горизонтального смещения на мобильных экранах */
+html,body{
+  width:100%;
+  max-width:100%;
+  overflow-x:hidden;
+}
+body{
+  min-width:0;
+}
+*,*::before,*::after{
+  min-width:0;
+}
+.container,main,header,footer,.product,.offer{
+  max-width:100%;
+}
+img,video,iframe{
+  max-width:100%;
+}
+.categories{
+  width:100%;
+  max-width:100%;
+  overscroll-behavior-x:contain;
+  touch-action:pan-x;
+}
+.offer-top{
+  flex-wrap:wrap;
+  overflow-wrap:anywhere;
+}
+.product,.offer,.notice,.muted,h1,h2,h3,p{
+  overflow-wrap:anywhere;
+}
+.search,select{
+  max-width:100%;
+}
+
 *{box-sizing:border-box}
 body{margin:0;background:#071426;color:#f1f5f9;font-family:Arial,sans-serif}
 header{background:#0d2038;padding:22px;border-bottom:1px solid #294664}
