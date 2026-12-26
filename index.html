@@ -21,6 +21,8 @@ h1{font-size:25px}
 .category.active{background:#35df91;color:#071426}
 .product{background:#10243d;border:1px solid #294664;border-radius:15px;padding:17px;margin:15px 0}
 .product h2{margin:8px 0}
+.product-image{display:block;width:100%;max-width:260px;height:190px;object-fit:contain;background:#fff;border-radius:10px;margin:12px auto}
+.old-price{text-decoration:line-through;color:#8296ad;font-size:13px;margin-top:6px}
 .muted{color:#a9bad0;font-size:13px;line-height:1.5}
 .notice{background:#332b17;color:#ffe4a3;padding:13px;border-radius:10px;font-size:13px;line-height:1.5;margin:15px 0}
 .offer{background:#0b1c31;border:1px solid #294664;border-radius:12px;padding:15px;margin-top:12px}
@@ -46,12 +48,8 @@ footer{text-align:center;color:#8296ad;font-size:12px;padding:25px}
   <h1>Сравнение цен на электронику</h1>
   <input id="search" class="search" placeholder="Найти товар..." type="search">
 
-  <div class="categories">
+  <div class="categories" id="categories">
     <button class="category active" data-cat="all">Все товары</button>
-    <button class="category" data-cat="phones">Смартфоны</button>
-    <button class="category" data-cat="audio">Наушники</button>
-    <button class="category" data-cat="laptops">Ноутбуки</button>
-    <button class="category" data-cat="tech">Техника</button>
   </div>
 
   <div class="notice">
@@ -147,17 +145,29 @@ function render() {
 
   filtered.forEach(product => {
     const card = element("section", "product");
-    card.appendChild(element("div", "muted", product.category.toUpperCase()));
+    card.appendChild(element("div", "muted", categoryLabel(product.category)));
+    const specs = product.specifications || {};
+    const imageUrls = Array.isArray(specs.image_urls) ? specs.image_urls : [];
+    if (imageUrls.length && typeof imageUrls[0] === "string") {
+      const image = document.createElement("img");
+      image.className = "product-image";
+      image.src = imageUrls[0];
+      image.alt = product.name;
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+      card.appendChild(image);
+    }
     card.appendChild(element("h2", "", product.name));
 
     if (product.model) {
       card.appendChild(element("div", "muted", product.model));
     }
 
-    const specs = product.specifications || {};
-    const details = Object.entries(specs)
-      .map(([key, value]) => key + ": " + value)
-      .join(" · ");
+    const details = [
+      specs.description,
+      specs.vendor_code ? "Артикул: " + specs.vendor_code : "",
+      specs.feed_category ? "Раздел: " + specs.feed_category : ""
+    ].filter(Boolean).join(" · ");
 
     if (details) {
       card.appendChild(element("p", "muted", details));
@@ -210,6 +220,14 @@ function render() {
       ));
 
       item.appendChild(top);
+
+      if (Number(offer.old_price) > price) {
+        item.appendChild(element(
+          "div",
+          "old-price",
+          "Старая цена: " + Number(offer.old_price).toLocaleString("ru-RU") + " " + (offer.currency || "RUB")
+        ));
+      }
 
       const currency = offer.currency || "RUB";
 
@@ -275,12 +293,13 @@ async function start() {
       "products",
       "select=id,name,brand,model,category,specifications&order=id.asc"
     );
+    buildCategories();
     render();
 
     try {
       offers = await getData(
         "offers",
-        "select=id,product_id,shop_name,price,currency,product_url,delivery_price,availability,verified_at"
+        "select=id,product_id,shop_name,price,old_price,currency,product_url,delivery_price,availability,verified_at"
       );
       render();
     } catch (error) {
@@ -301,17 +320,46 @@ async function start() {
 document.getElementById("search").addEventListener("input", render);
 document.getElementById("sort").addEventListener("change", render);
 
-document.querySelectorAll(".category").forEach(button => {
-  button.addEventListener("click", () => {
-    activeCategory = button.dataset.cat;
+const CATEGORY_LABELS = {
+  phones: "Смартфоны",
+  audio: "Аудио",
+  laptops: "Ноутбуки",
+  storage: "Накопители и диски",
+  printers: "Принтеры и МФУ",
+  components: "Комплектующие",
+  computers: "Компьютеры",
+  network: "Сетевое оборудование",
+  electronics: "Электроника",
+  monitors: "Мониторы",
+  tv: "Телевизоры",
+  servers: "Серверы"
+};
 
-    document.querySelectorAll(".category").forEach(b =>
-      b.classList.toggle("active", b === button)
+function categoryLabel(category) {
+  return CATEGORY_LABELS[category] || category || "Другое";
+}
+
+function buildCategories() {
+  const root = document.getElementById("categories");
+  root.innerHTML = "";
+  const categories = ["all", ...new Set(products.map(p => p.category).filter(Boolean))];
+  categories.forEach(category => {
+    const button = element(
+      "button",
+      "category" + (category === "all" ? " active" : ""),
+      category === "all" ? "Все товары" : categoryLabel(category)
     );
-
-    render();
+    button.dataset.cat = category;
+    button.addEventListener("click", () => {
+      activeCategory = category;
+      root.querySelectorAll(".category").forEach(b =>
+        b.classList.toggle("active", b === button)
+      );
+      render();
+    });
+    root.appendChild(button);
   });
-});
+}
 
 start();
 </script>
