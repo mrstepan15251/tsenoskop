@@ -61,13 +61,27 @@ footer{padding:25px;text-align:center;color:#8296ad;font-size:12px}
 </main>
 <footer>ЦЕНОСКОП · Первый прототип проекта</footer>
 
+
 <script>
 const data = [
-  {shop:"Techmart",price:57500,note:"Условия оплаты и версия требуют проверки"},
-  {shop:"AppleAvenue",price:57950,note:"Требуется проверка наличия и версии"},
-  {shop:"Hi Store",price:58190,note:"Требуется проверка условий покупки"},
-  {shop:"BigGeek",price:59990,note:"Требуется проверка наличия и доставки"},
-  {shop:"Билайн",price:62999,note:"Требуется проверка точной модификации"}
+  {
+    shop:"Techmart",
+    price:57500,
+    note:"Оплата наличными. Доставка по России временно недоступна.",
+    url:"https://techmart.ru/smartfon_apple_iphone_15_128gb_chyornyj_black"
+  },
+  {
+    shop:"BigGeek",
+    price:59990,
+    note:"Nano-SIM + eSIM. Доставка от 500 ₽.",
+    url:"https://biggeek.ru/products/apple-iphone-15-128gb-cernyj-black"
+  },
+  {
+    shop:"Hi Store",
+    price:61990,
+    note:"Nano-SIM + eSIM. Цена для Самары.",
+    url:"https://hi-stores.ru/catalog/iphone/iphone-15/47533/"
+  }
 ];
 
 function render(){
@@ -75,11 +89,16 @@ function render(){
   const sort=document.getElementById("sort").value;
   const list=document.getElementById("offers");
   list.innerHTML="";
+
   if(!"iphone 15 apple айфон 15".includes(query) && query!==""){
     list.innerHTML='<p class="muted">Пока этот товар не добавлен в каталог.</p>';
     return;
   }
-  const sorted=[...data].sort((a,b)=>sort==="asc"?a.price-b.price:b.price-a.price);
+
+  const sorted=[...data].sort((a,b)=>
+    sort==="asc"?a.price-b.price:b.price-a.price
+  );
+
   sorted.forEach(item=>{
     const card=document.createElement("div");
     card.className="offer";
@@ -88,11 +107,16 @@ function render(){
         <strong>${item.shop}</strong>
         <span class="price">${item.price.toLocaleString("ru-RU")} ₽</span>
       </div>
-      <div class="status">● Предварительная цена · не подтверждена</div>
-      <p class="muted">${item.note}</p>`;
+      <div class="status">● Цена требует проверки</div>
+      <p class="muted">${item.note}</p>
+      <a href="${item.url}" target="_blank" rel="noopener noreferrer"
+      style="display:inline-block;padding:12px 18px;background:#35df91;color:#071426;text-decoration:none;border-radius:9px;font-weight:bold;margin-top:8px">
+      Открыть магазин →
+      </a>`;
     list.appendChild(card);
   });
 }
+
 render();
 </script>
 </body>
