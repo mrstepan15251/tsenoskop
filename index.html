@@ -45,6 +45,7 @@ footer{text-align:center;color:#8296ad;font-size:12px;padding:25px}
 <main class="container">
   <h1>Сравнение цен на электронику</h1>
   <input id="search" class="search" placeholder="Найти товар..." type="search">
+
   <div class="categories">
     <button class="category active" data-cat="all">Все товары</button>
     <button class="category" data-cat="phones">Смартфоны</button>
@@ -52,6 +53,7 @@ footer{text-align:center;color:#8296ad;font-size:12px;padding:25px}
     <button class="category" data-cat="laptops">Ноутбуки</button>
     <button class="category" data-cat="tech">Техника</button>
   </div>
+
   <div class="notice">
     Предложения загружаются из базы данных Ценоскопа.
     Проверяйте наличие товара, доставку и условия покупки у продавца.
@@ -69,9 +71,10 @@ footer{text-align:center;color:#8296ad;font-size:12px;padding:25px}
 </main>
 
 <footer>ЦЕНОСКОП · Сервис сравнения цен</footer>
+
 <script>
 const SUPABASE_URL = "https://odmuyzqenuptdlgvrtuq.supabase.co";
-const SUPABASE_KEY = "sb_publishable_wse4udUQYMVpH48gQjzq4Q_O1QaQ8P8";
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9kbXV5enFlbnVwdGRsZ3ZydHVxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgzMTA2OTAsImV4cCI6MjExMzg4NjY5MH0.A4cXegGs5r1BzbKa9lukZKt5LjbpUJV4pxejHvpJUgU;
 
 let products = [];
 let offers = [];
@@ -82,13 +85,18 @@ async function getData(table, query) {
     SUPABASE_URL + "/rest/v1/" + table + "?" + query,
     {
       headers: {
-        "apikey": SUPABASE_KEY
+        "apikey": SUPABASE_KEY,
+        "Authorization": "Bearer " + SUPABASE_KEY
       }
     }
   );
 
   if (!response.ok) {
-    throw new Error("Ошибка загрузки " + table + ": " + response.status);
+    const details = await response.text();
+    throw new Error(
+      "Ошибка загрузки " + table + ": " +
+      response.status + " — " + details
+    );
   }
 
   return await response.json();
@@ -104,6 +112,7 @@ function element(tag, className, value) {
 function render() {
   const container = document.getElementById("products");
   container.innerHTML = "";
+
   const query = document.getElementById("search").value.toLowerCase();
   const direction = document.getElementById("sort").value;
 
@@ -137,7 +146,9 @@ function render() {
       .map(([key, value]) => key + ": " + value)
       .join(" · ");
 
-    if (details) card.appendChild(element("p", "muted", details));
+    if (details) {
+      card.appendChild(element("p", "muted", details));
+    }
 
     const productOffers = offers
       .filter(offer => String(offer.product_id) === String(product.id))
@@ -158,6 +169,7 @@ function render() {
     productOffers.forEach(offer => {
       const item = element("div", "offer");
       const top = element("div", "offer-top");
+
       top.appendChild(element("strong", "", offer.shop_name));
 
       const price = Number(offer.price);
@@ -165,10 +177,12 @@ function render() {
         ? null
         : Number(offer.delivery_price);
 
-      const shownPrice = price.toLocaleString("ru-RU") +
-        " " + (offer.currency || "RUB");
+      top.appendChild(element(
+        "span",
+        "price",
+        price.toLocaleString("ru-RU") + " " + (offer.currency || "RUB")
+      ));
 
-      top.appendChild(element("span", "price", shownPrice));
       item.appendChild(top);
 
       if (delivery !== null) {
@@ -187,7 +201,8 @@ function render() {
         "div",
         "status",
         offer.verified_at
-          ? "Последняя проверка: " + new Date(offer.verified_at).toLocaleDateString("ru-RU")
+          ? "Последняя проверка: " +
+            new Date(offer.verified_at).toLocaleDateString("ru-RU")
           : "Дата проверки цены не указана"
       ));
 
@@ -219,8 +234,7 @@ async function start() {
     render();
   } catch (error) {
     document.getElementById("products").textContent =
-      "Не удалось подключиться к базе данных. Проверьте настройки Supabase. " +
-      error.message;
+      "Не удалось подключиться к базе данных. " + error.message;
   }
 }
 
@@ -230,9 +244,11 @@ document.getElementById("sort").addEventListener("change", render);
 document.querySelectorAll(".category").forEach(button => {
   button.addEventListener("click", () => {
     activeCategory = button.dataset.cat;
+
     document.querySelectorAll(".category").forEach(b =>
       b.classList.toggle("active", b === button)
     );
+
     render();
   });
 });
