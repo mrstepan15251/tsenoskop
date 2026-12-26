@@ -151,6 +151,29 @@ function element(tag, className, value) {
   return el;
 }
 
+function getProductSortPrice(product) {
+  const productOffers = offers.filter(
+    offer => String(offer.product_id) === String(product.id) &&
+      offer.availability !== "out_of_stock"
+  );
+  const candidates = productOffers.length ? productOffers : offers.filter(
+    offer => String(offer.product_id) === String(product.id)
+  );
+  if (!candidates.length) return Infinity;
+
+  const withDelivery = candidates
+    .filter(offer => offer.delivery_price != null)
+    .map(offer => Number(offer.price) + Number(offer.delivery_price))
+    .filter(Number.isFinite);
+
+  if (withDelivery.length) return Math.min(...withDelivery);
+
+  const prices = candidates.map(offer => Number(offer.price)).filter(
+    price => Number.isFinite(price) && price > 0
+  );
+  return prices.length ? Math.min(...prices) : Infinity;
+}
+
 function render() {
   const container = document.getElementById("products");
   container.innerHTML = "";
@@ -167,6 +190,11 @@ function render() {
       (product.model || "")).toLowerCase().includes(query);
 
     return matchesCategory && matchesSearch;
+  }).sort((a, b) => {
+    const aPrice = getProductSortPrice(a);
+    const bPrice = getProductSortPrice(b);
+    if (aPrice === bPrice) return a.name.localeCompare(b.name, "ru");
+    return direction === "asc" ? aPrice - bPrice : bPrice - aPrice;
   });
 
   if (filtered.length === 0) {
