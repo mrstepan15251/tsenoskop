@@ -82,11 +82,11 @@ async function getData(table, query) {
     SUPABASE_URL + "/rest/v1/" + table + "?" + query,
     {
       headers: {
-        "apikey": SUPABASE_KEY,
-        "Authorization": "Bearer " + SUPABASE_KEY
+        "apikey": SUPABASE_KEY
       }
     }
   );
+
   if (!response.ok) {
     throw new Error("Ошибка загрузки " + table + ": " + response.status);
   }
@@ -117,6 +117,7 @@ function render() {
 
     return matchesCategory && matchesSearch;
   });
+
   if (filtered.length === 0) {
     container.textContent = "Товары не найдены.";
     return;
@@ -130,6 +131,7 @@ function render() {
     if (product.model) {
       card.appendChild(element("div", "muted", product.model));
     }
+
     const specs = product.specifications || {};
     const details = Object.entries(specs)
       .map(([key, value]) => key + ": " + value)
@@ -142,6 +144,7 @@ function render() {
       .sort((a,b) => direction === "asc"
         ? Number(a.price) - Number(b.price)
         : Number(b.price) - Number(a.price));
+
     card.appendChild(element("h3", "", "Предложения магазинов"));
 
     if (productOffers.length === 0) {
@@ -156,6 +159,7 @@ function render() {
       const item = element("div", "offer");
       const top = element("div", "offer-top");
       top.appendChild(element("strong", "", offer.shop_name));
+
       const price = Number(offer.price);
       const delivery = offer.delivery_price == null
         ? null
@@ -166,16 +170,19 @@ function render() {
 
       top.appendChild(element("span", "price", shownPrice));
       item.appendChild(top);
+
       if (delivery !== null) {
         item.appendChild(element(
           "p", "muted",
           "Доставка: " + delivery.toLocaleString("ru-RU") + " ₽"
         ));
+
         item.appendChild(element(
           "p", "muted",
           "Итого: " + (price + delivery).toLocaleString("ru-RU") + " ₽"
         ));
       }
+
       item.appendChild(element(
         "div",
         "status",
@@ -192,6 +199,7 @@ function render() {
 
       card.appendChild(item);
     });
+
     container.appendChild(card);
   });
 }
@@ -207,10 +215,10 @@ async function start() {
       "offers",
       "select=id,product_id,shop_name,price,currency,product_url,delivery_price,availability,verified_at"
     );
+
     render();
   } catch (error) {
-    const box = document.getElementById("products");
-    box.textContent =
+    document.getElementById("products").textContent =
       "Не удалось подключиться к базе данных. Проверьте настройки Supabase. " +
       error.message;
   }
@@ -218,6 +226,7 @@ async function start() {
 
 document.getElementById("search").addEventListener("input", render);
 document.getElementById("sort").addEventListener("change", render);
+
 document.querySelectorAll(".category").forEach(button => {
   button.addEventListener("click", () => {
     activeCategory = button.dataset.cat;
