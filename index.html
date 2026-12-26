@@ -5,6 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#071426">
+<meta name="mitgo-verification" content="753be7aa-56ca-473b-a647-3ecc6c358aec" />
 <title>Ценоскоп — Найди дешевле</title>
 <style>
 *{box-sizing:border-box}
@@ -34,7 +35,6 @@ footer{text-align:center;color:#8296ad;font-size:12px;padding:25px}
 </style>
 </head>
 <body>
-
 <header>
   <div class="container" style="padding:0 15px">
     <div class="logo">ЦЕНОСКОП</div>
@@ -45,7 +45,6 @@ footer{text-align:center;color:#8296ad;font-size:12px;padding:25px}
 <main class="container">
   <h1>Сравнение цен на электронику</h1>
   <input id="search" class="search" placeholder="Найти товар..." type="search">
-
   <div class="categories">
     <button class="category active" data-cat="all">Все товары</button>
     <button class="category" data-cat="phones">Смартфоны</button>
@@ -53,7 +52,6 @@ footer{text-align:center;color:#8296ad;font-size:12px;padding:25px}
     <button class="category" data-cat="laptops">Ноутбуки</button>
     <button class="category" data-cat="tech">Техника</button>
   </div>
-
   <div class="notice">
     Предложения загружаются из базы данных Ценоскопа.
     Проверяйте наличие товара, доставку и условия покупки у продавца.
@@ -71,7 +69,6 @@ footer{text-align:center;color:#8296ad;font-size:12px;padding:25px}
 </main>
 
 <footer>ЦЕНОСКОП · Сервис сравнения цен</footer>
-
 <script>
 const SUPABASE_URL = "https://odmuyzqenuptdlgvrtuq.supabase.co";
 const SUPABASE_KEY = "sb_publishable_wse4udUQYMVpH48gQjzq4Q_O1QaQ8P8";
@@ -90,7 +87,6 @@ async function getData(table, query) {
       }
     }
   );
-
   if (!response.ok) {
     throw new Error("Ошибка загрузки " + table + ": " + response.status);
   }
@@ -108,7 +104,6 @@ function element(tag, className, value) {
 function render() {
   const container = document.getElementById("products");
   container.innerHTML = "";
-
   const query = document.getElementById("search").value.toLowerCase();
   const direction = document.getElementById("sort").value;
 
@@ -122,7 +117,6 @@ function render() {
 
     return matchesCategory && matchesSearch;
   });
-
   if (filtered.length === 0) {
     container.textContent = "Товары не найдены.";
     return;
@@ -136,7 +130,6 @@ function render() {
     if (product.model) {
       card.appendChild(element("div", "muted", product.model));
     }
-
     const specs = product.specifications || {};
     const details = Object.entries(specs)
       .map(([key, value]) => key + ": " + value)
@@ -149,7 +142,6 @@ function render() {
       .sort((a,b) => direction === "asc"
         ? Number(a.price) - Number(b.price)
         : Number(b.price) - Number(a.price));
-
     card.appendChild(element("h3", "", "Предложения магазинов"));
 
     if (productOffers.length === 0) {
@@ -164,7 +156,6 @@ function render() {
       const item = element("div", "offer");
       const top = element("div", "offer-top");
       top.appendChild(element("strong", "", offer.shop_name));
-
       const price = Number(offer.price);
       const delivery = offer.delivery_price == null
         ? null
@@ -175,7 +166,6 @@ function render() {
 
       top.appendChild(element("span", "price", shownPrice));
       item.appendChild(top);
-
       if (delivery !== null) {
         item.appendChild(element(
           "p", "muted",
@@ -186,7 +176,6 @@ function render() {
           "Итого: " + (price + delivery).toLocaleString("ru-RU") + " ₽"
         ));
       }
-
       item.appendChild(element(
         "div",
         "status",
@@ -203,7 +192,6 @@ function render() {
 
       card.appendChild(item);
     });
-
     container.appendChild(card);
   });
 }
@@ -219,7 +207,6 @@ async function start() {
       "offers",
       "select=id,product_id,shop_name,price,currency,product_url,delivery_price,availability,verified_at"
     );
-
     render();
   } catch (error) {
     const box = document.getElementById("products");
@@ -231,7 +218,6 @@ async function start() {
 
 document.getElementById("search").addEventListener("input", render);
 document.getElementById("sort").addEventListener("change", render);
-
 document.querySelectorAll(".category").forEach(button => {
   button.addEventListener("click", () => {
     activeCategory = button.dataset.cat;
