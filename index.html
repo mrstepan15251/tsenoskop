@@ -4,106 +4,95 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#101827">
-<title>Ценоскоп — найди дешевле</title>
+<title>Ценоскоп — Найди дешевле</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#0b1220;color:#f4f7fb;font-family:Arial,sans-serif}
-header{padding:25px 18px;background:#111c2e;border-bottom:1px solid #26354b}
-.logo{font-size:27px;font-weight:800;color:#64e6a1}
-header p{color:#aab8ca;margin:8px 0 0}
+body{margin:0;background:#071426;color:#f1f5f9;font-family:Arial,sans-serif}
+header{padding:24px 18px;background:#0d2038;border-bottom:1px solid #203957}
+.logo{font-size:27px;font-weight:800;color:#35df91;letter-spacing:1px}
+header p{color:#a9bad0;margin:8px 0 0}
 main{max-width:850px;margin:auto;padding:20px 15px}
-h2{font-size:21px}
-.search{display:flex;gap:8px;margin:18px 0}
-input,select{background:#172438;color:white;border:1px solid #34465f;border-radius:10px;padding:14px;font-size:16px;min-width:0}
-input{flex:1;width:100%}
-button{background:#57df98;color:#07150e;border:0;border-radius:10px;padding:13px 17px;font-weight:bold;font-size:15px}
-.categories{display:flex;gap:8px;overflow-x:auto;padding:5px 0 15px}
-.categories button{white-space:nowrap;background:#1a2a40;color:#dce7f5}
-.categories button.active{background:#57df98;color:#07150e}
-.notice{background:#302b1c;color:#f6d88b;padding:12px;border-radius:10px;font-size:13px;line-height:1.5}
-.toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:20px 0}
-.toolbar select{max-width:180px}
-.product{background:#142238;border:1px solid #293d57;border-radius:14px;padding:17px;margin-bottom:12px}
-.product h3{margin:0 0 8px;font-size:18px}
-.category{font-size:12px;color:#91a7c2}
-.price{font-size:25px;font-weight:bold;color:#64e6a1;margin:12px 0}
-.old{font-size:13px;color:#91a0b3;text-decoration:line-through}
-.shop{color:#c3d0df;font-size:14px}
-.tag{display:inline-block;background:#203d35;color:#8ef0b9;padding:5px 8px;border-radius:6px;font-size:12px;margin-top:10px}
-footer{text-align:center;color:#718198;padding:25px;font-size:12px}
-.empty{text-align:center;padding:35px;color:#aab8ca}
+h1{font-size:23px}
+.search{width:100%;padding:15px;border-radius:12px;border:1px solid #36516e;background:#10243d;color:white;font-size:16px}
+.product{margin-top:20px;background:#10243d;border:1px solid #294664;border-radius:16px;padding:18px}
+.tag{color:#35df91;font-size:12px;font-weight:bold}
+.product h2{margin-bottom:7px}
+.muted{color:#a9bad0;font-size:13px;line-height:1.5}
+.notice{background:#332b17;color:#ffe4a3;padding:12px;border-radius:10px;font-size:13px;line-height:1.5;margin:15px 0}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:18px 0}
+select{padding:12px;border-radius:9px;background:#10243d;color:white;border:1px solid #36516e}
+.offer{padding:16px;margin:12px 0;background:#10243d;border:1px solid #294664;border-radius:12px}
+.offer-top{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.price{font-size:21px;font-weight:bold;color:#35df91;white-space:nowrap}
+.status{font-size:11px;color:#ffcf70;margin-top:8px}
+footer{padding:25px;text-align:center;color:#8296ad;font-size:12px}
 </style>
 </head>
 <body>
 <header>
-  <div class="logo">◈ ЦЕНОСКОП</div>
-  <p>Находи технику выгоднее</p>
+  <div class="logo">ЦЕНОСКОП</div>
+  <p>Найди дешевле. Покупай выгоднее.</p>
 </header>
 <main>
-  <h2>Найди нужный товар</h2>
-  <div class="search">
-    <input id="search" placeholder="Например, iPhone 15">
-    <button onclick="render()">Найти</button>
-  </div>
-  <div class="categories" id="categories">
-    <button class="active" onclick="setCategory('Все',this)">Все товары</button>
-    <button onclick="setCategory('Смартфоны',this)">Смартфоны</button>
-    <button onclick="setCategory('Наушники',this)">Наушники</button>
-    <button onclick="setCategory('Ноутбуки',this)">Ноутбуки</button>
-    <button onclick="setCategory('Техника',this)">Техника</button>
-  </div>
+  <h1>Сравнение цен на электронику</h1>
+  <input class="search" id="search" placeholder="Например, iPhone 15" oninput="render()">
+
+  <section class="product">
+    <div class="tag">ПЕРВЫЙ ТЕСТОВЫЙ ТОВАР</div>
+    <h2>Apple iPhone 15 128 ГБ</h2>
+    <div class="muted">Чёрный · Nano-SIM + eSIM</div>
+    <p class="muted">Сравниваем предложения на одну и ту же версию смартфона.</p>
+  </section>
+
   <div class="notice">
-    ⚠️ Это демонстрационная версия. Цены и магазины ниже вымышленные, они не являются реальными предложениями.
+    Внимание: цены ниже — предварительные ориентиры, а не подтверждённые актуальные предложения. Наличие, точную версию, гарантию, оплату и доставку необходимо проверить у продавца.
   </div>
-  <div class="toolbar">
-    <strong>Примеры товаров</strong>
+
+  <div class="controls">
+    <label for="sort">Сортировка:</label>
     <select id="sort" onchange="render()">
-      <option value="default">По умолчанию</option>
-      <option value="cheap">Сначала дешевле</option>
-      <option value="expensive">Сначала дороже</option>
+      <option value="asc">Сначала дешевле</option>
+      <option value="desc">Сначала дороже</option>
     </select>
   </div>
-  <div id="results"></div>
+
+  <h2>Предложения магазинов</h2>
+  <div id="offers"></div>
 </main>
-<footer>Ценоскоп © 2026 · Ищем выгоду вместе</footer>
+<footer>ЦЕНОСКОП · Первый прототип проекта</footer>
+
 <script>
-const products=[
-{name:"Apple iPhone 15 128 ГБ",category:"Смартфоны",price:59990,shop:"Демо-магазин А"},
-{name:"Samsung Galaxy S24",category:"Смартфоны",price:64990,shop:"Демо-магазин Б"},
-{name:"Xiaomi Redmi Note 13",category:"Смартфоны",price:18990,shop:"Демо-магазин В"},
-{name:"Apple AirPods 3",category:"Наушники",price:14990,shop:"Демо-магазин А"},
-{name:"Sony WH-1000XM5",category:"Наушники",price:29990,shop:"Демо-магазин Б"},
-{name:"JBL Tune 720BT",category:"Наушники",price:4990,shop:"Демо-магазин В"},
-{name:"Apple MacBook Air M2",category:"Ноутбуки",price:89990,shop:"Демо-магазин А"},
-{name:"ASUS VivoBook 15",category:"Ноутбуки",price:54990,shop:"Демо-магазин Б"},
-{name:"Робот-пылесос Xiaomi",category:"Техника",price:15990,shop:"Демо-магазин В"}
+const data = [
+  {shop:"Techmart",price:57500,note:"Условия оплаты и версия требуют проверки"},
+  {shop:"AppleAvenue",price:57950,note:"Требуется проверка наличия и версии"},
+  {shop:"Hi Store",price:58190,note:"Требуется проверка условий покупки"},
+  {shop:"BigGeek",price:59990,note:"Требуется проверка наличия и доставки"},
+  {shop:"Билайн",price:62999,note:"Требуется проверка точной модификации"}
 ];
-let category="Все";
-function setCategory(value,button){
-category=value;
-document.querySelectorAll(".categories button").forEach(b=>b.classList.remove("active"));
-button.classList.add("active");
-render();
-}
+
 function render(){
-const query=document.getElementById("search").value.toLowerCase().trim();
-let list=products.filter(p=>(category==="Все"||p.category===category)&&p.name.toLowerCase().includes(query));
-const sort=document.getElementById("sort").value;
-if(sort==="cheap")list.sort((a,b)=>a.price-b.price);
-if(sort==="expensive")list.sort((a,b)=>b.price-a.price);
-const results=document.getElementById("results");
-if(!list.length){results.innerHTML='<div class="empty">Ничего не найдено. Попробуй другое название.</div>';return;}
-results.innerHTML=list.map(p=>`
-<div class="product">
-<div class="category">${p.category}</div>
-<h3>${p.name}</h3>
-<div class="price">${p.price.toLocaleString("ru-RU")} ₽</div>
-<div class="shop">${p.shop}</div>
-<div class="tag">Демонстрационное предложение</div>
-</div>`).join("");
+  const query=document.getElementById("search").value.toLowerCase();
+  const sort=document.getElementById("sort").value;
+  const list=document.getElementById("offers");
+  list.innerHTML="";
+  if(!"iphone 15 apple айфон 15".includes(query) && query!==""){
+    list.innerHTML='<p class="muted">Пока этот товар не добавлен в каталог.</p>';
+    return;
+  }
+  const sorted=[...data].sort((a,b)=>sort==="asc"?a.price-b.price:b.price-a.price);
+  sorted.forEach(item=>{
+    const card=document.createElement("div");
+    card.className="offer";
+    card.innerHTML=`
+      <div class="offer-top">
+        <strong>${item.shop}</strong>
+        <span class="price">${item.price.toLocaleString("ru-RU")} ₽</span>
+      </div>
+      <div class="status">● Предварительная цена · не подтверждена</div>
+      <p class="muted">${item.note}</p>`;
+    list.appendChild(card);
+  });
 }
-document.getElementById("search").addEventListener("input",render);
 render();
 </script>
 </body>
