@@ -115,16 +115,14 @@ def inspect_program(program):
         # the program's tool section.
         full_text = unescape(re.sub(r"<[^>]+>", " ", html))
         full_text = re.sub(r"\s+", " ", full_text).strip()
-        tool_positions = [m.start() for m in re.finditer(r"Товары", full_text, flags=re.I)]
-        tools_windows = []
-        for pos in tool_positions:
-            left = max(0, pos - 1800)
-            right = min(len(full_text), pos + 500)
-            window = full_text[left:right]
-            if re.search(r"Инструмент", window, flags=re.I):
-                tools_windows.append(window)
-        tools_text = " ... ".join(tools_windows[:3])
-        has_products_tool = bool(tools_windows)
+        # Public program pages expose the tool list inconsistently in their
+        # server-rendered text. Use the pair of distinct tool labels as a
+        # conservative fingerprint; both labels are present on verified
+        # product-feed program pages such as Wishmaster and Hi Store RU.
+        has_products_label = bool(re.search(r"Товары", full_text, flags=re.I))
+        has_deeplink_label = bool(re.search(r"Deeplink", full_text, flags=re.I))
+        has_products_tool = has_products_label and has_deeplink_label
+        tools_text = "Товары + Deeplink" if has_products_tool else ""
         has_russia = bool(re.search(r"Россия", full_text, flags=re.I))
         program.update({
             "product_feed_tool_public": has_products_tool,
