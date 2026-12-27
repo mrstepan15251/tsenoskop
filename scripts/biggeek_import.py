@@ -166,7 +166,11 @@ def write_batch(items, gtin_map, brand_model_map, source_map):
     return len(offer_rows), len(product_rows)
 
 def main():
-    parsed = urlparse(FEED_URL)
+    raw_feed_url = FEED_URL.strip()
+    # GitHub secrets are sometimes saved without the URL scheme.
+    if "://" not in raw_feed_url:
+        raw_feed_url = "https://" + raw_feed_url
+    parsed = urlparse(raw_feed_url)
     if parsed.scheme not in ("http", "https") or parsed.hostname not in ("export.admitad.ru", "export.admitad.com"):
         raise RuntimeError(f"BIGGEEK feed host/protocol validation failed (scheme={parsed.scheme or 'missing'}, host={parsed.hostname or 'missing'})")
     # Admitad may provide an http download link; upgrade it before sending credentials.
