@@ -61,6 +61,14 @@ h1{font-size:clamp(27px,5vw,38px);line-height:1.12;margin:0 0 12px}
 .spec-item{background:#0b1c31;border:1px solid #294664;border-radius:8px;padding:9px 10px;min-width:0}
 .spec-label{display:block;color:#8296ad;font-size:11px;margin-bottom:4px}
 .spec-value{display:block;color:#dce8f4;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.history-block{margin:12px 0 16px}
+.history-toggle{border:1px solid #3b6b83;background:#102f49;color:#bde8fa;border-radius:9px;padding:10px 13px;font-size:13px;font-weight:bold;cursor:pointer}
+.history-toggle:disabled{opacity:.65;cursor:wait}
+.history-panel{margin-top:10px;padding:12px;background:#0b1c31;border:1px solid #294664;border-radius:10px}
+.history-chart{display:block;width:100%;height:auto;max-height:160px;overflow:visible}
+.history-caption{display:flex;justify-content:space-between;gap:8px;color:#8fa6bd;font-size:11px;margin-top:5px}
+.history-stats{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;color:#dce8f4;font-size:12px}
+.history-note{color:#a9bad0;font-size:12px;line-height:1.5;margin:5px 0}
 .best-price{display:inline-flex;align-items:center;gap:6px;background:#123d35;border:1px solid #28775f;color:#83f0bd;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:bold}
 .offer.best-offer{border-color:#2b9c75;background:#0d2b2a}
 .offer-badge{display:inline-block;background:#174b3d;color:#9af3c9;border-radius:6px;padding:5px 8px;font-size:11px;font-weight:bold;margin-bottom:9px}
@@ -248,6 +256,135 @@ function getSpecificationItems(specs) {
   return result.slice(0, 5);
 }
 
+const priceHistoryCache = new Map();
+
+function formatRubles(value) {
+  return Number(value).toLocaleString("ru-RU", { maximumFractionDigits: 0 }) + " ₽";
+}
+
+function renderPriceHistoryChart(rows, panel) {
+  panel.innerHTML = "";
+  if (!rows.length) {
+    panel.appendChild(element("p", "history-note", "Пока нет сохранённых измерений. История появится после ежедневных проверок цены."));
+    return;
+  }
+
+  const byDay = new Map();
+  rows.forEach(row => {
+    const day = row.snapshot_date;
+    const price = Number(row.price);
+    const delivery = row.delivery_price == null ? null : Number(row.delivery_price);
+    if (!day || !Number.isFinite(price) || price <= 0) return;
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push({
+      value: delivery !== null && Number.isFinite(delivery) ? price + delivery : price,
+      hasDelivery: delivery !== null && Number.isFinite(delivery)
+    });
+  });
+
+  const allDays = [...byDay.entries()].sort((a,b) => a[0].localeCompare(b[0]));
+  const hasDeliveryData = allDays.some(([,items]) => items.some(item => item.hasDelivery));
+  const points = allDays.map(([day,items]) => {
+    const comparable = hasDeliveryData ? items.filter(item => item.hasDelivery) : items;
+    return { day, value: Math.min(...comparable.map(item => item.value)) };
+  }).filter(point => Number.isFinite(point.value));
+
+  if (!points.length) {
+    panel.appendChild(element("p", "history-note", "Не удалось построить график по сохранённым данным."));
+    return;
+  }
+  if (points.length < 2) {
+    panel.appendChild(element("p", "history-note", "Сохранена первая точка: " + formatRubles(points[0].value) + ". Для графика нужно минимум два дня наблюдений. Следующее измерение запланировано автоматически."));
+    return;
+  }
+
+  const width = 340, height = 132, left = 8, right = 332, top = 12, bottom = 102;
+  const values = points.map(point => point.value);
+  const min = Math.min(...values), max = Math.max(...values);
+  const range = Math.max(1, max - min);
+  const coords = points.map((point,index) => ({
+    x: left + (points.length === 1 ? 0 : index * (right-left) / (points.length-1)),
+    y: bottom - ((point.value-min) / range) * (bottom-top)
+  }));
+
+  const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+  svg.setAttribute("class", "history-chart");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Изменение минимальной цены за последние 30 дней");
+
+  [top,(top+bottom)/2,bottom].forEach(y => {
+    const line = document.createElementNS("http://www.w3.org/2000/svg","line");
+    line.setAttribute("x1",left); line.setAttribute("x2",right);
+    line.setAttribute("y1",y); line.setAttribute("y2",y);
+    line.setAttribute("stroke","#294664"); line.setAttribute("stroke-dasharray","3 4");
+    svg.appendChild(line);
+  });
+
+  const path = document.createElementNS("http://www.w3.org/2000/svg","path");
+  path.setAttribute("d", coords.map((point,index) => (index ? "L" : "M") + point.x + " " + point.y).join(" "));
+  path.setAttribute("fill","none"); path.setAttribute("stroke","#35df91");
+  path.setAttribute("stroke-width","3"); path.setAttribute("stroke-linecap","round");
+  path.setAttribute("stroke-linejoin","round");
+  svg.appendChild(path);
+
+  coords.forEach(point => {
+    const circle = document.createElementNS("http://www.w3.org/2000/svg","circle");
+    circle.setAttribute("cx",point.x); circle.setAttribute("cy",point.y);
+    circle.setAttribute("r","3.5"); circle.setAttribute("fill","#35df91");
+    svg.appendChild(circle);
+  });
+  panel.appendChild(svg);
+
+  const caption = element("div","history-caption");
+  caption.appendChild(element("span", "", points[0].day));
+  caption.appendChild(element("span", "", points[points.length-1].day));
+  panel.appendChild(caption);
+
+  const stats = element("div","history-stats");
+  stats.appendChild(element("span","", "Минимум: " + formatRubles(min)));
+  stats.appendChild(element("span","", "Сейчас: " + formatRubles(points[points.length-1].value)));
+  panel.appendChild(stats);
+  panel.appendChild(element("p","history-note", hasDeliveryData
+    ? "Показана минимальная цена среди предложений с известной стоимостью доставки (товар + доставка)."
+    : "Показана цена товара без доставки: стоимость доставки в сохранённых предложениях не была указана."));
+}
+
+async function togglePriceHistory(productId, button, panel) {
+  if (!panel.hidden) {
+    panel.hidden = true;
+    button.textContent = "Показать историю цены за 30 дней";
+    return;
+  }
+
+  panel.hidden = false;
+  button.textContent = "Скрыть историю цены";
+  if (priceHistoryCache.has(String(productId))) {
+    renderPriceHistoryChart(priceHistoryCache.get(String(productId)), panel);
+    return;
+  }
+
+  button.disabled = true;
+  panel.innerHTML = "";
+  panel.appendChild(element("p","history-note","Загружаем историю цены…"));
+  try {
+    const cutoff = new Date(Date.now() - 30*24*60*60*1000).toISOString().slice(0,10);
+    const rows = await getData(
+      "price_history",
+      "select=snapshot_date,price,delivery_price,shop_name&product_id=eq." +
+        encodeURIComponent(productId) + "&snapshot_date=gte." + cutoff +
+        "&order=snapshot_date.asc"
+    );
+    priceHistoryCache.set(String(productId), rows);
+    renderPriceHistoryChart(rows, panel);
+  } catch (error) {
+    panel.innerHTML = "";
+    panel.appendChild(element("p","history-note","Не удалось загрузить историю цен. Попробуйте ещё раз. " + error.message));
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function getProductSortPrice(product) {
   const productOffers = offers.filter(
     offer => String(offer.product_id) === String(product.id) &&
@@ -365,6 +502,18 @@ function render() {
       });
       card.appendChild(specList);
     }
+
+    const historyBlock = element("div", "history-block");
+    const historyButton = element("button", "history-toggle", "Показать историю цены за 30 дней");
+    historyButton.type = "button";
+    const historyPanel = element("div", "history-panel");
+    historyPanel.hidden = true;
+    historyButton.addEventListener("click", () =>
+      togglePriceHistory(product.id, historyButton, historyPanel)
+    );
+    historyBlock.appendChild(historyButton);
+    historyBlock.appendChild(historyPanel);
+    card.appendChild(historyBlock);
 
     productOffers.sort((a,b) => {
         if (a.availability === "out_of_stock" && b.availability !== "out_of_stock") return 1;
