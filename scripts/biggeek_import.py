@@ -29,9 +29,10 @@ def api(method, table, *, params=None, payload=None, prefer=None, extra_headers=
             if not r.ok:
                 raise RuntimeError(f"Supabase {table} request failed: HTTP {r.status_code}")
             return r.json() if r.content else []
-        except requests.RequestException:
+        except requests.RequestException as exc:
             if attempt == 3:
-                raise RuntimeError(f"Network error while accessing Supabase {table}")
+                safe_host = urlparse(SUPABASE_URL).hostname or "missing"
+                raise RuntimeError(f"Network error while accessing Supabase {table} (type={type(exc).__name__}, host={safe_host})")
             time.sleep(2 ** attempt)
     return []
 
