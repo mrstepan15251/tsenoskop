@@ -21,7 +21,7 @@ jobs:
     steps:
       - name: Check required secret
         env:
-          OPENAI_API_KEY: \${{ secrets.OPENAI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           test -n "$OPENAI_API_KEY" || (echo "::error::Missing OPENAI_API_KEY repository secret" && exit 1)
       - uses: actions/checkout@v4
@@ -37,9 +37,9 @@ jobs:
         run: pip install "requests>=2.32,<3"
       - name: Run autonomous AI developer
         env:
-          OPENAI_API_KEY: \${{ secrets.OPENAI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_MODEL: gpt-6.3-astra
-          GITHUB_TOKEN: \${{ github.token }}
-          GITHUB_REPOSITORY: \${{ github.repository }}
-          GITHUB_RUN_ID: \${{ github.run_id }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
         run: python scripts/ai_agent.py
