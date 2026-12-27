@@ -5,6 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#071426">
+<meta name="description" content="Ценоскоп сравнивает цены на одинаковые товары в магазинах. Смотрите наличие, доставку и дату проверки предложения.">
 <meta name="mitgo-verification" content="753be7aa-56ca-473b-a647-3ecc6c358aec" />
 <title>Ценоскоп — Найди дешевле</title>
 <style>
@@ -45,7 +46,22 @@ header{background:#0d2038;padding:22px;border-bottom:1px solid #294664}
 .container{max-width:850px;margin:auto;padding:20px 15px}
 .logo{font-size:29px;font-weight:900;color:#35df91;letter-spacing:1px}
 .subtitle{color:#a9bad0;margin-top:7px;font-size:14px}
-h1{font-size:25px}
+h1{font-size:clamp(27px,5vw,38px);line-height:1.12;margin:0 0 12px}
+.hero{background:linear-gradient(135deg,#123252,#10243d 62%,#123b37);border:1px solid #2d5a70;border-radius:20px;padding:24px;margin:12px 0 20px;box-shadow:0 14px 35px #0003}
+.hero p{color:#c3d5e7;line-height:1.55;margin:0 0 17px;max-width:620px}
+.hero-points{display:flex;flex-wrap:wrap;gap:8px}
+.hero-point{border:1px solid #45627c;background:#0a1c30aa;border-radius:30px;padding:8px 11px;color:#d9e8f5;font-size:12px}
+.catalog-meta{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.meta-pill{background:#102b43;border:1px solid #294664;color:#c3d5e7;border-radius:9px;padding:8px 11px;font-size:12px}
+.product{box-shadow:0 8px 24px #0002;transition:transform .18s,border-color .18s}
+.product:hover{border-color:#3e718c;transform:translateY(-2px)}
+.product h2{font-size:19px;line-height:1.35}
+.product-summary{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px}
+.best-price{display:inline-flex;align-items:center;gap:6px;background:#123d35;border:1px solid #28775f;color:#83f0bd;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:bold}
+.offer.best-offer{border-color:#2b9c75;background:#0d2b2a}
+.offer-badge{display:inline-block;background:#174b3d;color:#9af3c9;border-radius:6px;padding:5px 8px;font-size:11px;font-weight:bold;margin-bottom:9px}
+.empty-state{padding:24px;text-align:center;border:1px dashed #36516e;border-radius:14px;color:#a9bad0;line-height:1.6}
+@media(max-width:520px){.hero{padding:19px}.container{padding:16px 13px}.logo{font-size:25px}}
 .search{width:100%;padding:15px;border:1px solid #36516e;border-radius:12px;background:#10243d;color:white;font-size:16px}
 .categories{display:flex;flex-wrap:wrap;gap:8px;overflow-x:hidden;padding:16px 0;max-width:100%}
 .category{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;white-space:normal;max-width:100%;text-align:center;border:1px solid #36516e;background:#10243d;color:white;padding:11px 15px;border-radius:20px}
@@ -76,16 +92,26 @@ footer{text-align:center;color:#8296ad;font-size:12px;padding:25px}
 </header>
 
 <main class="container">
-  <h1>Сравнение цен на электронику</h1>
-  <input id="search" class="search" placeholder="Найти товар..." type="search">
+  <section class="hero">
+    <h1>Не переплачивай за технику</h1>
+    <p>Ценоскоп собирает предложения магазинов в одном месте, чтобы было проще найти нужную модель и сравнить стоимость.</p>
+    <div class="hero-points">
+      <span class="hero-point">Сравнение одинаковых моделей</span>
+      <span class="hero-point">Цена и доставка отдельно</span>
+      <span class="hero-point">Наличие и дата проверки</span>
+    </div>
+  </section>
+  <input id="search" class="search" placeholder="Например, iPhone 15, Samsung, ASUS..." type="search">
 
   <div class="categories" id="categories">
     <button class="category active" data-cat="all">Все товары</button>
   </div>
 
   <div class="notice">
-    Предложения загружаются из базы данных Ценоскопа.
-    Проверяйте наличие товара, доставку и условия покупки у продавца.
+    Мы показываем цены из подключённых магазинов. Если стоимость доставки неизвестна, итоговая цена помечается отдельно — перед покупкой проверьте условия на сайте продавца.
+  </div>
+  <div class="catalog-meta" id="catalogMeta">
+    <span class="meta-pill">Загружаем каталог…</span>
   </div>
 
   <div class="toolbar">
@@ -209,8 +235,18 @@ function render() {
     return direction === "asc" ? aPrice - bPrice : bPrice - aPrice;
   });
 
+  const meta = document.getElementById("catalogMeta");
+  if (meta) {
+    meta.innerHTML = "";
+    [
+      products.length.toLocaleString("ru-RU") + " товаров в каталоге",
+      offers.length.toLocaleString("ru-RU") + " предложений магазинов",
+      "Сортировка: " + (direction === "asc" ? "сначала дешевле" : "сначала дороже")
+    ].forEach(label => meta.appendChild(element("span", "meta-pill", label)));
+  }
+
   if (filtered.length === 0) {
-    container.textContent = "Товары не найдены.";
+    container.appendChild(element("div", "empty-state", "По этому запросу ничего не нашлось. Попробуйте изменить название модели или выбрать другую категорию."));
     return;
   }
 
@@ -230,6 +266,21 @@ function render() {
     }
     card.appendChild(element("h2", "", product.name));
 
+    const productOffers = offers.filter(offer => String(offer.product_id) === String(product.id));
+    const availableOffers = productOffers.filter(offer => offer.availability !== "out_of_stock" && Number(offer.price) > 0);
+    const comparableOffers = availableOffers.filter(offer => offer.delivery_price != null && Number.isFinite(Number(offer.delivery_price)));
+    const bestKnownTotal = comparableOffers.length
+      ? Math.min(...comparableOffers.map(offer => Number(offer.price) + Number(offer.delivery_price)))
+      : null;
+    const summary = element("div", "product-summary");
+    summary.appendChild(element("span", "meta-pill", productOffers.length + " предложений"));
+    if (bestKnownTotal !== null) {
+      summary.appendChild(element("span", "best-price", "Лучшая известная цена с доставкой: " + bestKnownTotal.toLocaleString("ru-RU") + " ₽"));
+    } else if (availableOffers.length) {
+      summary.appendChild(element("span", "meta-pill", "Доставку нужно уточнить"));
+    }
+    card.appendChild(summary);
+
     if (product.model) {
       card.appendChild(element("div", "muted", product.model));
     }
@@ -244,9 +295,9 @@ function render() {
       card.appendChild(element("p", "muted", details));
     }
 
-    const productOffers = offers
-      .filter(offer => String(offer.product_id) === String(product.id))
-      .sort((a,b) => {
+    productOffers.sort((a,b) => {
+        if (a.availability === "out_of_stock" && b.availability !== "out_of_stock") return 1;
+        if (a.availability !== "out_of_stock" && b.availability === "out_of_stock") return -1;
         const aTotal = a.delivery_price == null
           ? null
           : Number(a.price) + Number(a.delivery_price);
@@ -273,8 +324,21 @@ function render() {
       ));
     }
 
+    const rankedOffers = productOffers.filter(offer =>
+      offer.availability !== "out_of_stock" && offer.delivery_price != null &&
+      Number.isFinite(Number(offer.price)) && Number.isFinite(Number(offer.delivery_price))
+    );
+    const bestOfferId = rankedOffers.length
+      ? rankedOffers.reduce((best, offer) =>
+          Number(offer.price) + Number(offer.delivery_price) <
+          Number(best.price) + Number(best.delivery_price) ? offer : best
+        ).id
+      : null;
+
     productOffers.forEach(offer => {
-      const item = element("div", "offer");
+      const isBest = bestOfferId !== null && offer.id === bestOfferId;
+      const item = element("div", "offer" + (isBest ? " best-offer" : ""));
+      if (isBest) item.appendChild(element("div", "offer-badge", "ЛУЧШАЯ ИЗВЕСТНАЯ ЦЕНА С ДОСТАВКОЙ"));
       const top = element("div", "offer-top");
 
       top.appendChild(element("strong", "", offer.shop_name));
