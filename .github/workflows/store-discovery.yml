@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '15 6 * * 1'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/store_discovery.py'
+      - '.github/workflows/store-discovery.yml'
 
 permissions:
   contents: read
