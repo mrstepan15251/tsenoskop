@@ -83,16 +83,24 @@ def get_existing():
         if len(page) < 1000:
             break
         start += len(page)
-    gtin, brand_model, source, model_aliases = {}, {}, {}, {}
+    gtin, brand_model_candidates, source, model_aliases = {}, {}, {}, {}
     for p in rows:
         if p.get("gtin"):
             gtin[str(p["gtin"])] = p
         if p.get("brand") and p.get("model"):
-            brand_model[norm(p["brand"]) + "|" + norm(p["model"])] = p
+            key = norm(p["brand"]) + "|" + norm(p["model"])
+            brand_model_candidates.setdefault(key, []).append(p)
             model_aliases.setdefault(norm(p["brand"]), []).append((norm(p["model"]), p))
         if p.get("source_id"):
             source[p["source_id"]] = p
-    return gtin, brand_model, source, model_aliases
+    ambiguous_model_keys = {
+        key for key, candidates in brand_model_candidates.items() if len(candidates) > 1
+    }
+    brand_model = {
+        key: candidates[0] for key, candidates in brand_model_candidates.items()
+        if len(candidates) == 1
+    }
+    return gtin, brand_model, source, model_aliases, ambiguous_model_keys
 
 def canonical_path(o):
     params = o.get("_params", {})
@@ -105,7 +113,7 @@ def canonical_path(o):
     except Exception:
         return str(o.get("id") or "")
 
-def make_item(o, categories, gtin_map, brand_model_map, model_aliases):
+def make_item(o, categories, gtin_map, brand_model_map, model_aliases, ambiguous_model_keys):
     name, price, affiliate = txt(o.get("name")), number(o.get("price")), txt(o.get("url"))
     if not name or not price or price <= 0 or not affiliate:
         return None
@@ -135,10 +143,17 @@ def make_item(o, categories, gtin_map, brand_model_map, model_aliases):
     source_id = "biggeek:" + quote(path_key, safe="/._-")[:400]
     match = (gtin_map.get(barcode) if barcode else None)
     match_kind = "gtin" if match else None
+    ambiguous_model = False
     if not match and brand and model:
-        match = brand_model_map.get(norm(brand) + "|" + norm(model))
-        if match:
-            match_kind = "brand_model_exact"
+        model_key = norm(brand) + "|" + norm(model)
+        if model_key in ambiguous_model_keys:
+            ambiguous_model = True
+        else:
+            candidate = brand_model_map.get(model_key)
+            # Brand/model alone is not enough if the catalog category disagrees.
+            if candidate and candidate.get("category") == slug(category_name):
+                match = candidate
+                match_kind = "brand_model_exact"
     # Relaxed substring matching is intentionally disabled: short or partial
     # model names can merge distinct variants (storage, generation, accessories).
     # Re-enable only after a normalized model+variant matcher is independently tested.
@@ -154,9 +169,10 @@ def make_item(o, categories, gtin_map, brand_model_map, model_aliases):
             "currency": "RUB" if (txt(o.get("currencyId")) or "RUB") == "RUR" else (txt(o.get("currencyId")) or "RUB"),
             "product_url": affiliate,
             "availability": "out_of_stock" if txt(o.get("available")) == "false" else "in_stock",
-            "path_key": path_key, "match": match, "match_kind": match_kind}
+            "path_key": path_key, "match": match, "match_kind": match_kind,
+            "ambiguous_model": ambiguous_model}
 
-def write_batch(items, gtin_map, brand_model_map, source_map):
+def write_batch(items, gtin_map, brand_model_map, source_map, ambiguous_model_keys):
     groups = {}
     for x in items:
         match = x["match"]
@@ -183,7 +199,15 @@ def write_batch(items, gtin_map, brand_model_map, source_map):
             if row.get("gtin"):
                 gtin_map[str(row["gtin"])] = row
             if row.get("brand") and row.get("model"):
-                brand_model_map[norm(row["brand"]) + "|" + norm(row["model"])] = row
+                model_key = norm(row["brand"]) + "|" + norm(row["model"])
+                existing = brand_model_map.get(model_key)
+                if model_key in ambiguous_model_keys:
+                    pass
+                elif existing and existing.get("id") != row.get("id"):
+                    brand_model_map.pop(model_key, None)
+                    ambiguous_model_keys.add(model_key)
+                else:
+                    brand_model_map[model_key] = row
     offer_rows = {}
     for key, group in groups.items():
         product_id = id_by_key.get(key)
@@ -213,7 +237,7 @@ def main():
         parsed = parsed._replace(scheme="https")
         feed_url = urlunparse(parsed)
     feed_url = urlunparse(parsed)
-    gtin_map, brand_model_map, source_map, model_aliases = get_existing()
+    gtin_map, brand_model_map, source_map, model_aliases, ambiguous_model_keys = get_existing()
     categories, batch = {}, []
     counts = {"feed_offer_count": 0, "valid_offer_count": 0, "category_count": 0,
               "offer_upsert_rows_submitted": 0, "product_upsert_rows_submitted": 0}
@@ -273,7 +297,7 @@ def main():
                         "barcode_present": bool(txt(current_offer.get("barcode"))),
                         "param_keys": sorted(current_offer.get("_params", {}).keys())[:30]
                     })
-                item = make_item(current_offer, categories, gtin_map, brand_model_map, model_aliases)
+                item = make_item(current_offer, categories, gtin_map, brand_model_map, model_aliases, ambiguous_model_keys)
                 if item:
                     counts["valid_offer_count"] += 1
                     if item["gtin"]:
@@ -286,13 +310,15 @@ def main():
                         diagnostics["exact_brand_model_matches"] += 1
                     elif item["match_kind"] == "brand_model_relaxed":
                         diagnostics["relaxed_model_matches"] += 1
+                    if item["ambiguous_model"]:
+                        diagnostics["ambiguous_model_candidates"] += 1
                     key = ("id:" + str(item["match"]["id"])) if item["match"] else ("src:" + item["source_id"])
                     groups_seen.add(key)
                     (matched_seen if item["match"] else new_seen).add(key)
                     if not DRY_RUN:
                         batch.append(item)
                         if len(batch) >= BATCH_SIZE:
-                            saved, products = write_batch(batch, gtin_map, brand_model_map, source_map)
+                            saved, products = write_batch(batch, gtin_map, brand_model_map, source_map, ambiguous_model_keys)
                             counts["offer_upsert_rows_submitted"] += saved
                             counts["product_upsert_rows_submitted"] += products
                             batch.clear()
@@ -305,7 +331,7 @@ def main():
     if not shop_name or "биг гик" not in shop_name.lower():
         raise RuntimeError("Feed identity validation failed; no data was imported")
     if not DRY_RUN and batch:
-        saved, products = write_batch(batch, gtin_map, brand_model_map, source_map)
+        saved, products = write_batch(batch, gtin_map, brand_model_map, source_map, ambiguous_model_keys)
         counts["offer_upsert_rows_submitted"] += saved
         counts["product_upsert_rows_submitted"] += products
     result = {"ok": True, "stage": "dry_run" if DRY_RUN else "import_complete",
