@@ -37,6 +37,40 @@ SEED_PROGRAMS = [
     {"slug": "hi-store-ru", "name": "Hi Store RU", "url": BASE + "/store/offers/hi-store-ru/"},
 ]
 
+# Transparent conservative classification: unknown shops remain visible.
+STORE_TIERS = {
+    "priority": {
+        "appleavenue", "e2e4online", "hi-store-ru", "ipoint-ru", "restore-2",
+        "wishmaster", "xiaomi", "kotofoto-ru", "technoperry-ru", "z51ru",
+        "bbk-ru", "shop-polaris-ru", "tefalru", "tefal-old",
+        "weissgauff-ru-2", "redmond-ru-2", "krona", "moulinexru",
+    },
+    "specialist": {
+        "aqara-ru", "audiomania", "formulatv-ru", "igroray-ru",
+        "kinostore", "mircli", "okami-ru", "nespressopress",
+        "pultru", "tion", "topradar-ru",
+    },
+    "exclude": {
+        "aroma-buro-ru", "cosmogon", "goldapple", "maxmassage-ru",
+        "revyline-ru", "yota", "internet-magazin-bilain",
+        "megafon", "mts-2", "kuvalda-ru",
+    },
+}
+EXISTING_STORE_SLUGS = {"xcom-shop", "xcom-shopru", "biggeek"}
+
+
+def classify_program(program):
+    slug = program.get("slug", "").lower()
+    if slug in EXISTING_STORE_SLUGS:
+        return {"store_tier": "existing", "store_reason": "Уже подключён или проверяется отдельно."}
+    if slug in STORE_TIERS["priority"]:
+        return {"store_tier": "priority", "store_reason": "Широкая электроника, IT, смартфоны или бытовая техника."}
+    if slug in STORE_TIERS["specialist"]:
+        return {"store_tier": "specialist", "store_reason": "Узкая профильная категория; полезен для отдельных моделей."}
+    if slug in STORE_TIERS["exclude"]:
+        return {"store_tier": "exclude", "store_reason": "Профиль слабо соответствует основному каталогу электроники."}
+    return {"store_tier": "review", "store_reason": "Ассортимент не удалось надёжно определить по публичным данным."}
+
 
 class AnchorParser(HTMLParser):
     def __init__(self):
@@ -198,22 +232,43 @@ def publish_issue(candidates, total, errors, diagnostics):
     path = "/repos/" + REPOSITORY + "/issues"
     open_issues = github_api("GET", path, params={"state": "open", "per_page": 100})
     current = next((item for item in open_issues if item.get("title") == ISSUE_TITLE), None)
+    priority = [x for x in candidates if x.get("store_tier") == "priority"]
+    specialist = [x for x in candidates if x.get("store_tier") == "specialist"]
+    review = [x for x in candidates if x.get("store_tier") == "review"]
+    excluded = [x for x in candidates if x.get("store_tier") == "exclude"]
     lines = [
         "Еженедельный автоматический поиск магазинов для каталога «Ценоскоп».",
         "",
         f"- Найдено программ в публичном разделе электроники: {total}",
-        f"- Программ с публичным инструментом «Товары»: {len(candidates)}",
+        f"- Публично указан инструмент «Товары»: {len(candidates)}",
+        f"- Приоритетных магазинов: {len(priority)}",
+        f"- Специализированных: {len(specialist)}",
+        f"- Требуют ручной проверки: {len(review)}",
+        f"- Исключены из основной очереди: {len(excluded)}",
         f"- Ошибок проверки страниц: {errors}",
         "",
-        "## Кандидаты, которые стоит проверить в аккаунте Admitad",
+        "## Очередь подключения",
+        "",
+        "Приоритет — магазины с реальными альтернативами по тем же моделям и потенциально более низкой итоговой ценой с доставкой.",
         "",
     ]
-    if candidates:
-        for item in candidates:
+    for heading, items in [
+        ("Приоритет 1 — широкая электроника и бытовая техника", priority),
+        ("Приоритет 2 — специализированные категории", specialist),
+        ("Нужна ручная проверка ассортимента", review),
+    ]:
+        lines += ["### " + heading, ""]
+        if not items:
+            lines.append("Нет кандидатов.")
+        for item in items:
             region = "Россия указана" if item.get("russia_publicly_listed") else "География не подтверждена"
-            lines.append(f"- **[{item['name']}]({item['url']})** — товарный инструмент публично указан; {region}.")
-    else:
-        lines.append("В этот раз подходящих публичных карточек не найдено.")
+            lines.append(f"- **[{item['name']}]({item['url']})** — {item['store_reason']} Товарный инструмент и Deeplink обнаружены; {region}.")
+        lines.append("")
+    if excluded:
+        lines += ["### Исключены из основной очереди", ""]
+        for item in excluded:
+            lines.append(f"- {item['name']} — {item['store_reason']}")
+        lines.append("")
     lines += ["", "## Диагностика контрольных страниц", ""]
     for item in diagnostics:
         labels = item.get("debug_labels", {})
@@ -250,7 +305,10 @@ def main():
         for future in as_completed(futures):
             checked.append(future.result())
     checked.sort(key=lambda item: (not item.get("product_feed_tool_public", False), item["name"].casefold()))
-    candidates = [item for item in checked if item.get("product_feed_tool_public")]
+    public_candidates = [item for item in checked if item.get("product_feed_tool_public")]
+    for item in public_candidates:
+        item.update(classify_program(item))
+    candidates = [item for item in public_candidates if item.get("store_tier") != "existing"]
     errors = sum(1 for item in checked if item.get("check") != "ok")
     diagnostics = [item for item in checked if item.get("slug") in {seed["slug"] for seed in SEED_PROGRAMS}]
     issue_result = publish_issue(candidates, len(programs), errors, diagnostics)
@@ -259,7 +317,12 @@ def main():
         "listing_pages_checked": pages,
         "programs_discovered": len(programs),
         "program_pages_checked": len(checked),
-        "programs_with_public_products_tool": len(candidates),
+        "programs_with_public_products_tool": len(public_candidates),
+        "new_store_candidates": len(candidates),
+        "priority_candidates": [x for x in candidates if x.get("store_tier") == "priority"],
+        "specialist_candidates": [x for x in candidates if x.get("store_tier") == "specialist"],
+        "manual_review_candidates": [x for x in candidates if x.get("store_tier") == "review"],
+        "excluded_candidates": [x for x in candidates if x.get("store_tier") == "exclude"],
         "page_errors": errors,
         "issue_sync": issue_result,
         "candidates": candidates,
@@ -271,12 +334,14 @@ def main():
         with open(summary, "a", encoding="utf-8") as out:
             out.write("# Поиск новых магазинов Admitad\n\n")
             out.write(f"- Найдено программ: **{len(programs)}**\n")
-            out.write(f"- Публично указан инструмент «Товары»: **{len(candidates)}**\n")
-            out.write(f"- Ошибок страниц: **{errors}**\n")
+            out.write(f"- Публично указан инструмент «Товары»: **{len(public_candidates)}**\n")
+            out.write(f"- Новых кандидатов: **{len(candidates)}**\n")
+            out.write(f"- Приоритетных: **{sum(x.get('store_tier') == 'priority' for x in candidates)}**\n")
+            out.write(f"- Специализированных: **{sum(x.get('store_tier') == 'specialist' for x in candidates)}**\n")
+            out.write(f"- На ручную проверку: **{sum(x.get('store_tier') == 'review' for x in candidates)}**\n")
             out.write(f"- GitHub Issue: **{issue_result}**\n\n")
             for item in candidates:
-                out.write(f"- [{item['name']}]({item['url']}) — товарный инструмент указан публично; ")
-                out.write("Россия указана.\n" if item.get("russia_publicly_listed") else "география не подтверждена.\n")
+                out.write(f"- [{item['name']}]({item['url']}) — {item['store_tier']}: {item['store_reason']}\n")
             out.write("\n> Доступность фида в личном кабинете и реальные цены требуют отдельной проверки.\n")
     return 0
 
