@@ -100,6 +100,12 @@ def check(path):
        finally: Path(name).unlink(missing_ok=True)
 
 def main():
+    pending=gh("GET",f"/repos/{REPO}/pulls",params={"state":"open","per_page":50})
+    existing=[p for p in pending if (p.get("head") or {}).get("ref","").startswith("ai-agent/")]
+    if existing:
+      links=", ".join("#"+str(p["number"]) for p in existing)
+      summary("## Tsenoskop AI agent\n\nAn earlier AI-agent pull request is still awaiting review: "+links+". No duplicate change was created.")
+      return
     result=model_plan(context())
     if result["action"]=="no_change":
       summary("## Tsenoskop AI agent\n\nNo safe, evidence-backed change was identified today. No files changed.")
