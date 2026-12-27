@@ -130,19 +130,9 @@ def make_item(o, categories, gtin_map, brand_model_map, model_aliases):
         match = brand_model_map.get(norm(brand) + "|" + norm(model))
         if match:
             match_kind = "brand_model_exact"
-    if not match and brand:
-        brand_key = norm(brand)
-        feed_values = [norm(model), norm(name)]
-        feed_values = [v for v in feed_values if len(v) >= 6]
-        candidates = {}
-        for alias, product in model_aliases.get(brand_key, []):
-            if len(alias) < 6:
-                continue
-            if any(alias in value or value in alias for value in feed_values):
-                candidates[product["id"]] = product
-        if len(candidates) == 1:
-            match = next(iter(candidates.values()))
-            match_kind = "brand_model_relaxed"
+    # Relaxed substring matching is intentionally disabled: short or partial
+    # model names can merge distinct variants (storage, generation, accessories).
+    # Re-enable only after a normalized model+variant matcher is independently tested.
     image = params.get("productPicture") or params.get("extra_picture")
     if image and ":" in image:
         image = image.split(":", 1)[1]
