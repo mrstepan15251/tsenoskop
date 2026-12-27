@@ -213,6 +213,7 @@ def main():
     diagnostics = {"offers_with_barcode": 0, "offers_with_brand_model": 0,
                    "gtin_matches": 0, "exact_brand_model_matches": 0,
                    "relaxed_model_matches": 0, "ambiguous_model_candidates": 0}
+    top_level_field_counts, parameter_key_counts, sample_offer_fields = {}, {}, []
     with requests.get(feed_url, headers={"Accept": "application/xml, text/xml"},
                       stream=True, timeout=(30, 180), allow_redirects=False) as response:
         if response.status_code != 200:
@@ -245,11 +246,21 @@ def main():
                 "name", "vendor", "model", "barcode", "vendorCode", "price",
                 "oldprice", "currencyId", "categoryId", "url", "available"):
                 current_offer[tag] = value
+                top_level_field_counts[tag] = top_level_field_counts.get(tag, 0) + 1
             elif current_offer is not None and tag == "param" and parent == "offer":
                 pname = current_offer.pop("_param_name", None)
                 if pname and value:
                     current_offer["_params"][pname] = value
+                    parameter_key_counts[pname] = parameter_key_counts.get(pname, 0) + 1
             elif tag == "offer" and parent == "offers" and current_offer is not None:
+                if len(sample_offer_fields) < 5:
+                    sample_offer_fields.append({
+                        "vendor": txt(current_offer.get("vendor")),
+                        "model": txt(current_offer.get("model")),
+                        "vendorCode": txt(current_offer.get("vendorCode")),
+                        "barcode_present": bool(txt(current_offer.get("barcode"))),
+                        "param_keys": sorted(current_offer.get("_params", {}).keys())[:30]
+                    })
                 item = make_item(current_offer, categories, gtin_map, brand_model_map, model_aliases)
                 if item:
                     counts["valid_offer_count"] += 1
@@ -288,7 +299,10 @@ def main():
     result = {"ok": True, "stage": "dry_run" if DRY_RUN else "import_complete",
               "shop_name": shop_name, **counts, "unique_product_groups": len(groups_seen),
               "matched_existing_products": len(matched_seen), "new_product_groups": len(new_seen),
-              "dry_run": DRY_RUN, "matching_diagnostics": diagnostics}
+              "dry_run": DRY_RUN, "matching_diagnostics": diagnostics,
+              "feed_structure": {"top_level_field_counts": top_level_field_counts,
+                                 "parameter_key_counts": parameter_key_counts,
+                                 "sample_offer_fields": sample_offer_fields}}
     print(json.dumps(result, ensure_ascii=False))
 if __name__ == "__main__":
     try:
