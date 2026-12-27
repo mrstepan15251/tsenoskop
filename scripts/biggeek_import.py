@@ -104,9 +104,11 @@ def make_item(o, categories, gtin_map, brand_model_map, model_aliases):
     params = o.get("_params", {})
     # In this BIGGEEK feed, model/article are mostly supplied as YML <param>
     # values rather than top-level <model>/<vendorCode> elements.
-    model = (txt(o.get("model")) or txt(o.get("vendorCode")) or
-             txt(params.get("Модель")) or txt(params.get("Модель товара")) or
-             txt(params.get("model")) or txt(params.get("Model")))
+    model = (txt(o.get("model")) or txt(params.get("Модель")) or
+             txt(params.get("Модель товара")) or txt(params.get("model")) or
+             txt(params.get("Model")))
+    # Article/vendor codes are identifiers, not product model names; never use
+    # them for cross-shop matching or as the product model.
     vendor_code = txt(o.get("vendorCode")) or txt(params.get("Артикул")) or txt(params.get("Код товара"))
     barcode_candidates = [txt(o.get("barcode"))]
     for key, value in params.items():
@@ -130,7 +132,7 @@ def make_item(o, categories, gtin_map, brand_model_map, model_aliases):
             match_kind = "brand_model_exact"
     if not match and brand:
         brand_key = norm(brand)
-        feed_values = [norm(model), norm(vendor_code), norm(name)]
+        feed_values = [norm(model), norm(name)]
         feed_values = [v for v in feed_values if len(v) >= 6]
         candidates = {}
         for alias, product in model_aliases.get(brand_key, []):
@@ -147,7 +149,7 @@ def make_item(o, categories, gtin_map, brand_model_map, model_aliases):
     specs = {"source": "Admitad BIGGEEK", "feed_category_id": txt(o.get("categoryId")),
              "feed_category": category_name, "article": params.get("Артикул"),
              "parameters": params, "image_urls": [image] if image else []}
-    return {"source_id": source_id, "name": name, "brand": brand, "model": model or vendor_code,
+    return {"source_id": source_id, "name": name, "brand": brand, "model": model,
             "gtin": barcode, "category": slug(category_name), "specifications": specs,
             "price": price, "old_price": number(o.get("oldprice")),
             "currency": "RUB" if (txt(o.get("currencyId")) or "RUB") == "RUR" else (txt(o.get("currencyId")) or "RUB"),
@@ -215,7 +217,7 @@ def main():
     gtin_map, brand_model_map, source_map, model_aliases = get_existing()
     categories, batch = {}, []
     counts = {"feed_offer_count": 0, "valid_offer_count": 0, "category_count": 0,
-              "offers_upserted": 0, "new_product_rows_upserted": 0}
+              "offer_upsert_rows_submitted": 0, "product_upsert_rows_submitted": 0}
     groups_seen, matched_seen, new_seen = set(), set(), set()
     diagnostics = {"offers_with_barcode": 0, "offers_with_brand_model": 0,
                    "gtin_matches": 0, "exact_brand_model_matches": 0,
@@ -292,8 +294,8 @@ def main():
                         batch.append(item)
                         if len(batch) >= BATCH_SIZE:
                             saved, products = write_batch(batch, gtin_map, brand_model_map, source_map)
-                            counts["offers_upserted"] += saved
-                            counts["new_product_rows_upserted"] += products
+                            counts["offer_upsert_rows_submitted"] += saved
+                            counts["product_upsert_rows_submitted"] += products
                             batch.clear()
                 current_offer = None
                 elem.clear()
@@ -305,8 +307,8 @@ def main():
         raise RuntimeError("Feed identity validation failed; no data was imported")
     if not DRY_RUN and batch:
         saved, products = write_batch(batch, gtin_map, brand_model_map, source_map)
-        counts["offers_upserted"] += saved
-        counts["new_product_rows_upserted"] += products
+        counts["offer_upsert_rows_submitted"] += saved
+        counts["product_upsert_rows_submitted"] += products
     result = {"ok": True, "stage": "dry_run" if DRY_RUN else "import_complete",
               "shop_name": shop_name, **counts, "unique_product_groups": len(groups_seen),
               "matched_existing_products": len(matched_seen), "new_product_groups": len(new_seen),
