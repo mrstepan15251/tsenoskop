@@ -1,6 +1,8 @@
 name: BIGGEEK feed import
 
 on:
+  schedule:
+    - cron: '17 4 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -41,5 +43,5 @@ jobs:
           BIGGEEK_FEED_URL: ${{ secrets.BIGGEEK_FEED_URL }}
           SUPABASE_URL: https://odmuyzqenuptdlgvrtuq.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          DRY_RUN: ${{ inputs.dry_run }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
         run: python scripts/biggeek_import.py
