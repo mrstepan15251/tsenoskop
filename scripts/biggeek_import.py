@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Stream Admitad BIGGEEK YML into Supabase in bounded batches."""
 import json, os, re, sys, time
+from datetime import datetime, timezone
 from urllib.parse import quote, urlparse, urlunparse
 import requests
 from xml.etree import ElementTree as ET
@@ -11,6 +12,7 @@ SUPABASE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 DRY_RUN = os.environ.get("DRY_RUN", "true").lower() == "true"
 BATCH_SIZE = 100
 SHOP = "BIGGEEK"
+VERIFIED_AT = datetime.now(timezone.utc).isoformat()
 
 def api(method, table, *, params=None, payload=None, prefer=None, extra_headers=None):
     headers = {"apikey": SUPABASE_KEY, "Authorization": f"Bearer {SUPABASE_KEY}",
@@ -189,7 +191,8 @@ def write_batch(items, gtin_map, brand_model_map, source_map):
         for x in group["items"]:
             row = {"product_id": product_id, "shop_name": SHOP, "price": x["price"],
                    "old_price": x["old_price"], "currency": x["currency"],
-                   "product_url": x["product_url"], "availability": x["availability"]}
+                   "product_url": x["product_url"], "availability": x["availability"],
+                   "verified_at": VERIFIED_AT}
             offer_rows[str(product_id) + "|" + x["product_url"]] = row
     saved = api("POST", "offers", params={"on_conflict": "product_id,shop_name,product_url"},
                 payload=list(offer_rows.values()),
@@ -208,8 +211,7 @@ def main():
     if parsed.scheme == "http":
         parsed = parsed._replace(scheme="https")
         feed_url = urlunparse(parsed)
-    else:
-        feed_url = FEED_URL
+    feed_url = urlunparse(parsed)
     gtin_map, brand_model_map, source_map, model_aliases = get_existing()
     categories, batch = {}, []
     counts = {"feed_offer_count": 0, "valid_offer_count": 0, "category_count": 0,
