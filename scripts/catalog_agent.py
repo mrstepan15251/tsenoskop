@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Automated, read-only health and import monitor for the Tsenoskop catalog."""
+"""Read-only catalog quality auditor for Tsenoskop. Never writes to Supabase."""
 import json
 import os
 import sys
-from collections import Counter
+import re
+from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
+from statistics import median
 
 import requests
 
@@ -56,6 +58,23 @@ def github_request(method, path, **kwargs):
     return response.json() if response.content else {}
 
 
+def parse_timestamp(value):
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def normalize_gtin(value):
+    digits = re.sub(r"\D", "", str(value or ""))
+    return digits if len(digits) in (8, 12, 13, 14) else None
+
+
 def get_biggeek_workflow_health(now):
     path = f"/repos/{GITHUB_REPOSITORY}/actions/workflows/{BIGGEEK_WORKFLOW_ID}/runs"
     data = github_request("GET", path, params={"per_page": 10})
@@ -63,14 +82,14 @@ def get_biggeek_workflow_health(now):
     if not runs:
         return {"status": "missing", "issues": ["GitHub Actions ещё не содержит запусков импорта BIGGEEK."]}
     latest = runs[0]
-    created = datetime.fromisoformat(latest["created_at"].replace("Z", "+00:00"))
-    age_hours = round((now - created).total_seconds() / 3600, 1)
+    created = parse_timestamp(latest.get("created_at"))
+    age_hours = round((now - created).total_seconds() / 3600, 1) if created else None
     issues = []
     if latest.get("status") != "completed":
         issues.append(f"Последний импорт BIGGEEK ещё выполняется (статус: {latest.get('status')}).")
     elif latest.get("conclusion") != "success":
         issues.append(f"Последний импорт BIGGEEK завершился со статусом: {latest.get('conclusion')}.")
-    if age_hours > 30:
+    if age_hours is not None and age_hours > 30:
         issues.append(f"Последний запуск импорта BIGGEEK был {age_hours} ч назад (ожидается ежедневный запуск).")
     return {
         "status": latest.get("conclusion") if latest.get("status") == "completed" else latest.get("status"),
@@ -98,8 +117,13 @@ def sync_github_issue(issues, report):
             + f"- Товаров: {report['products_total']}\n"
             + f"- Предложений: {report['offers_total']}\n"
             + f"- Магазины: {json.dumps(report['offers_by_shop'], ensure_ascii=False)}\n"
+            + f"- Групп одинакового GTIN: {report['duplicate_gtin_groups']}\n"
+            + f"- Повторных предложений магазина для товара: {report['duplicate_shop_product_groups']}\n"
+            + f"- Подозрительных ценовых выбросов: {report['price_outliers_count']}\n"
+            + f"- Некорректной стоимости доставки: {report['invalid_delivery_prices']}\n"
             + (f"\nПоследний запуск BIGGEEK: {report.get('biggeek_import', {}).get('run_url', 'нет данных')}\n")
-            + "\n> Агент не удаляет товары и предложения и не меняет цены. Он только проверяет данные и сообщает о проблемах.\n"
+            + "\n> Агент работает в режиме read-only: не удаляет и не объединяет товары, не меняет цены и предложения. "
+              "Совпадения и выбросы — кандидаты на ручную проверку, а не доказанные ошибки.\n"
         )
         if current:
             github_request("PATCH", f"{path}/{current['number']}", json={"body": body})
@@ -119,7 +143,7 @@ def sync_github_issue(issues, report):
 def main():
     now = datetime.now(timezone.utc)
     stale_cutoff = now - timedelta(hours=36)
-    products = fetch_all("products", "id,category,source_id", "id.asc")
+    products = fetch_all("products", "id,name,brand,model,category,gtin,source_id", "id.asc")
     offers = fetch_all(
         "offers",
         "id,product_id,shop_name,price,currency,availability,verified_at,delivery_price,product_url",
@@ -130,11 +154,30 @@ def main():
     by_shop, by_category = Counter(), Counter()
     stale_by_shop, invalid_prices = Counter(), []
     missing_urls, missing_verified, orphan_offers = [], [], []
+    invalid_delivery, duplicate_gtin, duplicate_shop_product = [], [], []
+    gtin_products = defaultdict(list)
     for product in products:
         by_category[product.get("category") or "uncategorized"] += 1
+        gtin = normalize_gtin(product.get("gtin"))
+        if gtin:
+            gtin_products[gtin].append(product)
+    for gtin, group in gtin_products.items():
+        distinct_ids = {str(p["id"]) for p in group}
+        if len(distinct_ids) > 1:
+            duplicate_gtin.append({
+                "gtin": gtin,
+                "product_ids": sorted(distinct_ids),
+                "names": [p.get("name") for p in group[:5]],
+            })
+
+    offers_by_product = defaultdict(list)
+    shop_product_counts = Counter()
     for offer in offers:
         shop = offer.get("shop_name") or "unknown"
         by_shop[shop] += 1
+        product_id = str(offer.get("product_id"))
+        offers_by_product[product_id].append(offer)
+        shop_product_counts[(product_id, shop)] += 1
         try:
             if float(offer.get("price") or 0) <= 0:
                 invalid_prices.append(offer["id"])
@@ -142,18 +185,52 @@ def main():
             invalid_prices.append(offer["id"])
         if not offer.get("product_url"):
             missing_urls.append(offer["id"])
-        verified = offer.get("verified_at")
-        if not verified:
+        verified_dt = parse_timestamp(offer.get("verified_at"))
+        if not verified_dt:
             missing_verified.append(offer["id"])
-        else:
+        elif verified_dt < stale_cutoff:
+            stale_by_shop[shop] += 1
+        if offer.get("delivery_price") is not None:
             try:
-                verified_dt = datetime.fromisoformat(verified.replace("Z", "+00:00"))
-                if verified_dt < stale_cutoff:
-                    stale_by_shop[shop] += 1
+                if float(offer["delivery_price"]) < 0:
+                    invalid_delivery.append(offer["id"])
             except (TypeError, ValueError):
-                missing_verified.append(offer["id"])
-        if str(offer.get("product_id")) not in product_ids:
+                invalid_delivery.append(offer["id"])
+        if product_id not in product_ids:
             orphan_offers.append(offer["id"])
+
+    for (product_id, shop), count in shop_product_counts.items():
+        if count > 1:
+            duplicate_shop_product.append({
+                "product_id": product_id, "shop": shop, "offers_count": count,
+            })
+
+    # Only flag extreme cross-store price differences when at least 3 offers exist.
+    # This is a review signal, not an automatic assertion: variants or delivery can differ.
+    price_outliers = []
+    for product_id, group in offers_by_product.items():
+        valid = []
+        for offer in group:
+            try:
+                price = float(offer.get("price") or 0)
+                if price > 0:
+                    valid.append((offer, price))
+            except (TypeError, ValueError):
+                continue
+        if len(valid) < 3:
+            continue
+        center = median(price for _, price in valid)
+        for offer, price in valid:
+            ratio = price / center if center else 1
+            if ratio >= 4 or ratio <= 0.25:
+                price_outliers.append({
+                    "offer_id": offer["id"],
+                    "product_id": product_id,
+                    "shop": offer.get("shop_name"),
+                    "price": price,
+                    "median_price": round(center, 2),
+                    "ratio_to_median": round(ratio, 2),
+                })
 
     issues = []
     if not products:
@@ -168,6 +245,14 @@ def main():
         issues.append(f"Предложений без корректной даты проверки: {len(missing_verified)}.")
     if orphan_offers:
         issues.append(f"Предложений без соответствующего товара: {len(orphan_offers)}.")
+    if invalid_delivery:
+        issues.append(f"Некорректной или отрицательной стоимости доставки: {len(invalid_delivery)}.")
+    if duplicate_gtin:
+        issues.append(f"Найдено групп товаров с повторяющимся GTIN: {len(duplicate_gtin)} (кандидаты на ручное объединение).")
+    if duplicate_shop_product:
+        issues.append(f"Найдено повторных предложений одного магазина для товара: {len(duplicate_shop_product)} групп (проверьте варианты и URL).")
+    if price_outliers:
+        issues.append(f"Подозрительных ценовых выбросов: {len(price_outliers)} (цена отличается от медианы группы минимум в 4 раза).")
     for shop, count in sorted(stale_by_shop.items()):
         if count:
             issues.append(f"{shop}: {count} предложений не обновлялись более 36 часов.")
@@ -186,6 +271,13 @@ def main():
         "offers_missing_product_url": len(missing_urls),
         "offers_missing_verified_at": len(missing_verified),
         "orphan_offers": len(orphan_offers),
+        "invalid_delivery_prices": len(invalid_delivery),
+        "duplicate_gtin_groups": len(duplicate_gtin),
+        "duplicate_gtin_examples": duplicate_gtin[:20],
+        "duplicate_shop_product_groups": len(duplicate_shop_product),
+        "duplicate_shop_product_examples": duplicate_shop_product[:20],
+        "price_outliers_count": len(price_outliers),
+        "price_outliers_examples": price_outliers[:30],
         "biggeek_import": biggeek,
         "issues": issues,
     }
@@ -205,26 +297,22 @@ def main():
             out.write(f"- Проверено UTC: {now:%Y-%m-%d %H:%M}\n")
             out.write(f"- Товаров: **{len(products)}** · предложений: **{len(offers)}**\n")
             out.write(f"- BIGGEEK: **{biggeek['status']}**, последний запуск: {biggeek.get('age_hours', 'нет данных')} ч назад\n")
+            out.write(f"- Повторяющийся GTIN: **{len(duplicate_gtin)} групп**\n")
+            out.write(f"- Повторные предложения магазин/товар: **{len(duplicate_shop_product)} групп**\n")
+            out.write(f"- Выбросы цен: **{len(price_outliers)}** · плохая доставка: **{len(invalid_delivery)}**\n")
             out.write(f"- Синхронизация GitHub Issue: **{issue_sync}**\n\n")
             out.write("## Магазины\n\n")
             for shop, count in sorted(by_shop.items()):
                 out.write(f"- {shop}: {count} предложений; устаревших: {stale_by_shop.get(shop, 0)}\n")
-            out.write("\n## Категории\n\n")
-            for category, count in sorted(by_category.items()):
-                out.write(f"- {category}: {count}\n")
             out.write("\n## Замечания\n\n")
             if issues:
                 for issue in issues:
                     out.write(f"- ⚠️ {issue}\n")
             else:
                 out.write("- Все проверки пройдены.\n")
-            out.write("\n> На этом этапе агент работает в безопасном режиме: читает базу и управляет только GitHub Issue с отчётом.\n")
+            out.write("\n> Агент работает в режиме read-only. Найденные совпадения и ценовые выбросы требуют проверки и не исправляются автоматически.\n")
 
-    # Warnings such as stale data are visible and create/update an issue, but
-    # only integrity failures make the workflow red.
-    # Missing verification timestamps are reported in the GitHub issue, but do not
-    # fail the daily run by themselves: some retired feed rows may remain visible.
-    return 1 if invalid_prices or missing_urls or orphan_offers else 0
+    return 1 if invalid_prices or missing_urls or orphan_offers or invalid_delivery else 0
 
 
 if __name__ == "__main__":
