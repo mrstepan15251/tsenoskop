@@ -114,7 +114,7 @@ def inspect_program(program):
         # navigation headings, so do not assume the first "Инструменты" is
         # the program's tool section.
         full_text = unescape(re.sub(r"<[^>]+>", " ", html))
-        full_text = re.sub(r"\\s+", " ", full_text).strip()
+        full_text = re.sub(r"\s+", " ", full_text).strip()
         tool_positions = [m.start() for m in re.finditer(r"Товары", full_text, flags=re.I)]
         tools_windows = []
         for pos in tool_positions:
