@@ -219,6 +219,7 @@ def main():
                    "gtin_matches": 0, "exact_brand_model_matches": 0,
                    "relaxed_model_matches": 0, "ambiguous_model_candidates": 0}
     top_level_field_counts, parameter_key_counts, sample_offer_fields = {}, {}, []
+    model_article_samples = []
     with requests.get(feed_url, headers={"Accept": "application/xml, text/xml"},
                       stream=True, timeout=(30, 180), allow_redirects=False) as response:
         if response.status_code != 200:
@@ -258,6 +259,9 @@ def main():
                     current_offer["_params"][pname] = value
                     parameter_key_counts[pname] = parameter_key_counts.get(pname, 0) + 1
             elif tag == "offer" and parent == "offers" and current_offer is not None:
+                if len(model_article_samples) < 25 and (current_offer.get("_params", {}).get("Модель") or current_offer.get("_params", {}).get("Артикул")):
+                    p = current_offer.get("_params", {})
+                    model_article_samples.append({"vendor": txt(current_offer.get("vendor")), "name": txt(current_offer.get("name")), "model_param": txt(p.get("Модель")), "article_param": txt(p.get("Артикул"))})
                 if len(sample_offer_fields) < 5:
                     sample_offer_fields.append({
                         "vendor": txt(current_offer.get("vendor")),
@@ -307,7 +311,8 @@ def main():
               "dry_run": DRY_RUN, "matching_diagnostics": diagnostics,
               "feed_structure": {"top_level_field_counts": top_level_field_counts,
                                  "parameter_key_counts": parameter_key_counts,
-                                 "sample_offer_fields": sample_offer_fields}}
+                                 "sample_offer_fields": sample_offer_fields,
+                                 "model_article_samples": model_article_samples}}
     print(json.dumps(result, ensure_ascii=False))
 if __name__ == "__main__":
     try:
