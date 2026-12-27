@@ -103,15 +103,30 @@ def get_existing():
     return gtin, brand_model, source, model_aliases, ambiguous_model_keys
 
 def canonical_path(o):
+    """Return a stable product identity; never use a shared affiliate redirect path."""
     params = o.get("_params", {})
-    raw = params.get("productUrl") or ""
-    if ":" in raw:
+    raw = txt(params.get("productUrl")) or ""
+    # Admitad may prefix the destination as "productUrl:https://...".
+    # Preserve the URL scheme when the value is already an absolute URL.
+    if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:https?://", raw):
         raw = raw.split(":", 1)[1]
-    candidate = raw if raw.startswith("http") else (o.get("url") or "")
+    if raw.startswith("//"):
+        raw = "https:" + raw
     try:
-        return urlparse(candidate).path.lower().rstrip("/") or str(o.get("id") or "")
+        parsed = urlparse(raw)
+        if parsed.scheme in ("http", "https") and parsed.netloc:
+            # The destination product URL is the identity. Tracking query strings
+            # are intentionally excluded to keep source IDs stable.
+            path = parsed.path.lower().rstrip("/")
+            return path or ("/" + parsed.netloc.lower())
+        if raw.startswith("/"):
+            return raw.split("?", 1)[0].lower().rstrip("/") or raw
     except Exception:
-        return str(o.get("id") or "")
+        pass
+    # Affiliate deeplinks commonly share one redirect path across thousands
+    # of products. Falling back to that path silently merges unrelated items.
+    # A unique feed offer ID is safer than a false product match.
+    return "offer-id:" + str(o.get("id") or "")
 
 def make_item(o, categories, gtin_map, brand_model_map, model_aliases, ambiguous_model_keys):
     name, price, affiliate = txt(o.get("name")), number(o.get("price")), txt(o.get("url"))
