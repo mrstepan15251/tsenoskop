@@ -47,7 +47,7 @@ jobs:
           BIGGEEK_FEED_URL: ${{ secrets.BIGGEEK_FEED_URL }}
           SUPABASE_URL: https://odmuyzqenuptdlgvrtuq.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          # Push-triggered validation is always dry-run; only the daily schedule
-          # or an explicitly confirmed manual run can write to Supabase.
-          DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false && 'false') || 'true' }}
+          # Keep scheduled runs read-only until the corrected identity logic
+          # has passed a dry-run. A live import requires an explicit manual choice.
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == false && 'false' || 'true' }}
         run: python scripts/biggeek_import.py
