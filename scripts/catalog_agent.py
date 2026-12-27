@@ -172,6 +172,7 @@ def main():
 
     offers_by_product = defaultdict(list)
     shop_product_counts = Counter()
+    product_by_id = {str(item["id"]): item for item in products}
     for offer in offers:
         shop = offer.get("shop_name") or "unknown"
         by_shop[shop] += 1
@@ -205,32 +206,51 @@ def main():
                 "product_id": product_id, "shop": shop, "offers_count": count,
             })
 
-    # Only flag extreme cross-store price differences when at least 3 offers exist.
-    # This is a review signal, not an automatic assertion: variants or delivery can differ.
+    # Compare store-level medians, not individual offers. A store can publish
+    # many URLs/variants for one item; comparing all of them to one pooled median
+    # creates thousands of false positives. A price anomaly requires 2+ stores.
     price_outliers = []
     for product_id, group in offers_by_product.items():
-        valid = []
+        prices_by_shop = defaultdict(list)
         for offer in group:
             try:
                 price = float(offer.get("price") or 0)
                 if price > 0:
-                    valid.append((offer, price))
+                    prices_by_shop[offer.get("shop_name") or "unknown"].append(price)
             except (TypeError, ValueError):
                 continue
-        if len(valid) < 3:
+        if len(prices_by_shop) < 2:
             continue
-        center = median(price for _, price in valid)
-        for offer, price in valid:
-            ratio = price / center if center else 1
+        shop_medians = {shop: median(values) for shop, values in prices_by_shop.items() if values}
+        if len(shop_medians) < 2:
+            continue
+        center = median(shop_medians.values())
+        for shop, shop_price in shop_medians.items():
+            ratio = shop_price / center if center else 1
             if ratio >= 4 or ratio <= 0.25:
                 price_outliers.append({
-                    "offer_id": offer["id"],
                     "product_id": product_id,
-                    "shop": offer.get("shop_name"),
-                    "price": price,
-                    "median_price": round(center, 2),
+                    "product_name": product_by_id.get(product_id, {}).get("name"),
+                    "shop": shop,
+                    "shop_median_price": round(shop_price, 2),
+                    "cross_shop_median_price": round(center, 2),
                     "ratio_to_median": round(ratio, 2),
                 })
+
+    # Extremely large same-store groups are a stronger signal of bad product
+    # identity (e.g. a shared affiliate redirect path used as source_id).
+    oversized_product_groups = []
+    for (product_id, shop), count in shop_product_counts.items():
+        if count >= 20:
+            product = product_by_id.get(product_id, {})
+            oversized_product_groups.append({
+                "product_id": product_id,
+                "product_name": product.get("name"),
+                "shop": shop,
+                "offers_count": count,
+                "source_id": product.get("source_id"),
+            })
+    oversized_product_groups.sort(key=lambda item: item["offers_count"], reverse=True)
 
     issues = []
     if not products:
@@ -252,7 +272,16 @@ def main():
     if duplicate_shop_product:
         issues.append(f"Найдено повторных предложений одного магазина для товара: {len(duplicate_shop_product)} групп (проверьте варианты и URL).")
     if price_outliers:
-        issues.append(f"Подозрительных ценовых выбросов: {len(price_outliers)} (цена отличается от медианы группы минимум в 4 раза).")
+        issues.append(f"Подозрительных межмагазинных ценовых различий: {len(price_outliers)} (медианы магазинов отличаются минимум в 4 раза).")
+    if oversized_product_groups:
+        examples = ", ".join(
+            f"{item['product_id']} ({item['shop']}: {item['offers_count']})"
+            for item in oversized_product_groups[:5]
+        )
+        issues.append(
+            f"Карточек с 20+ предложениями одного магазина: {len(oversized_product_groups)} "
+            f"(возможное ошибочное объединение; примеры product_id: {examples})."
+        )
     for shop, count in sorted(stale_by_shop.items()):
         if count:
             issues.append(f"{shop}: {count} предложений не обновлялись более 36 часов.")
@@ -278,6 +307,8 @@ def main():
         "duplicate_shop_product_examples": duplicate_shop_product[:20],
         "price_outliers_count": len(price_outliers),
         "price_outliers_examples": price_outliers[:30],
+        "oversized_product_groups_count": len(oversized_product_groups),
+        "oversized_product_groups_examples": oversized_product_groups[:20],
         "biggeek_import": biggeek,
         "issues": issues,
     }
