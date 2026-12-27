@@ -245,5 +245,7 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        print(json.dumps({"ok": False, "error": str(exc)[:240]}, ensure_ascii=False))
+        # Never print request exceptions verbatim: they may contain the secret feed URL.
+        safe_message = str(exc)[:240] if isinstance(exc, RuntimeError) else type(exc).__name__
+        print(json.dumps({"ok": False, "error": safe_message}, ensure_ascii=False))
         sys.exit(1)
