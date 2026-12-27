@@ -99,8 +99,13 @@ def make_item(o, categories, gtin_map, brand_model_map, model_aliases):
     if not name or not price or price <= 0 or not affiliate:
         return None
     brand = txt(o.get("vendor"))
-    model = txt(o.get("model")) or txt(o.get("vendorCode"))
     params = o.get("_params", {})
+    # In this BIGGEEK feed, model/article are mostly supplied as YML <param>
+    # values rather than top-level <model>/<vendorCode> elements.
+    model = (txt(o.get("model")) or txt(o.get("vendorCode")) or
+             txt(params.get("Модель")) or txt(params.get("Модель товара")) or
+             txt(params.get("model")) or txt(params.get("Model")))
+    vendor_code = txt(o.get("vendorCode")) or txt(params.get("Артикул")) or txt(params.get("Код товара"))
     barcode_candidates = [txt(o.get("barcode"))]
     for key, value in params.items():
         key_norm = norm(key)
@@ -123,7 +128,7 @@ def make_item(o, categories, gtin_map, brand_model_map, model_aliases):
             match_kind = "brand_model_exact"
     if not match and brand:
         brand_key = norm(brand)
-        feed_values = [norm(model), norm(o.get("vendorCode")), norm(name)]
+        feed_values = [norm(model), norm(vendor_code), norm(name)]
         feed_values = [v for v in feed_values if len(v) >= 6]
         candidates = {}
         for alias, product in model_aliases.get(brand_key, []):
@@ -140,7 +145,7 @@ def make_item(o, categories, gtin_map, brand_model_map, model_aliases):
     specs = {"source": "Admitad BIGGEEK", "feed_category_id": txt(o.get("categoryId")),
              "feed_category": category_name, "article": params.get("Артикул"),
              "parameters": params, "image_urls": [image] if image else []}
-    return {"source_id": source_id, "name": name, "brand": brand, "model": model,
+    return {"source_id": source_id, "name": name, "brand": brand, "model": model or vendor_code,
             "gtin": barcode, "category": slug(category_name), "specifications": specs,
             "price": price, "old_price": number(o.get("oldprice")),
             "currency": "RUB" if (txt(o.get("currencyId")) or "RUB") == "RUR" else (txt(o.get("currencyId")) or "RUB"),
