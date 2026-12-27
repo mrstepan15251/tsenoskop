@@ -2,7 +2,7 @@
 """Stream Admitad BIGGEEK YML into Supabase in bounded batches."""
 import json, os, re, sys, time
 from datetime import datetime, timezone
-from urllib.parse import quote, urlparse, urlunparse
+from urllib.parse import parse_qs, quote, unquote, urlparse, urlunparse
 import requests
 from xml.etree import ElementTree as ET
 
@@ -103,27 +103,36 @@ def get_existing():
     return gtin, brand_model, source, model_aliases, ambiguous_model_keys
 
 def canonical_path(o):
-    """Use only a real absolute destination URL; never key products by redirect paths."""
+    """Extract the real BIGGEEK destination URL from Admitad's affiliate deeplink."""
     params = o.get("_params", {})
-    raw = txt(params.get("productUrl")) or ""
-    # Some feeds prefix values with "productUrl:".
-    if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:https?://", raw):
-        raw = raw.split(":", 1)[1]
-    if raw.startswith("//"):
-        raw = "https:" + raw
-    try:
-        parsed = urlparse(raw)
-        if parsed.scheme in ("http", "https") and parsed.hostname:
-            host = parsed.hostname.lower()
-            path = parsed.path.rstrip("/")
-            # Keep host as part of identity. Ignore query strings because these
-            # frequently contain affiliate/tracking parameters.
-            if path and path != "/":
-                return host + path
-    except Exception:
-        pass
-    # Relative paths such as /g/<token> are commonly shared affiliate redirects,
-    # not product destinations. A unique feed offer ID prevents mass collisions.
+    candidates = [txt(params.get("productUrl"))]
+    affiliate = txt(o.get("url"))
+    if affiliate:
+        try:
+            # Admitad's affiliate link may carry the destination in ?ulp=<URL>.
+            query = parse_qs(urlparse(affiliate).query)
+            candidates.extend(query.get("ulp", []))
+        except Exception:
+            pass
+    for raw in candidates:
+        if not raw:
+            continue
+        raw = unquote(raw.strip())
+        if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:https?://", raw):
+            raw = raw.split(":", 1)[1]
+        if raw.startswith("//"):
+            raw = "https:" + raw
+        try:
+            parsed = urlparse(raw)
+            host = (parsed.hostname or "").lower()
+            if parsed.scheme in ("http", "https") and host in ("biggeek.ru", "www.biggeek.ru"):
+                path = parsed.path.rstrip("/")
+                if path and path != "/":
+                    return host + path
+        except Exception:
+            continue
+    # Relative /g/<token> redirect paths are shared across the whole feed.
+    # Never use them as a product key: fall back to the stable feed offer ID.
     return "offer-id:" + str(o.get("id") or "")
 
 def make_item(o, categories, gtin_map, brand_model_map, model_aliases, ambiguous_model_keys):
