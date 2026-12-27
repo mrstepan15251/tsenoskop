@@ -117,31 +117,31 @@ def discover_programs():
 
 def inspect_program(program):
     try:
-        html = get(program["url"])
-        # Normalize the full visible page text. Admitad's page may repeat
-        # navigation headings, so do not assume the first "Инструменты" is
-        # the program's tool section.
+        response = requests.get(program["url"], headers=HEADERS, timeout=TIMEOUT)
+        response.raise_for_status()
+        html = response.text
+        title_match = re.search(r"<title[^>]*>(.*?)</title>", html, flags=re.I | re.S)
+        title = re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", title_match.group(1)))).strip() if title_match else ""
         full_text = unescape(re.sub(r"<[^>]+>", " ", html))
         full_text = re.sub(r"\s+", " ", full_text).strip()
-        # Public program pages expose the tool list inconsistently in their
-        # server-rendered text. Use the pair of distinct tool labels as a
-        # conservative fingerprint; both labels are present on verified
-        # product-feed program pages such as Wishmaster and Hi Store RU.
         has_products_label = bool(re.search(r"Товары", full_text, flags=re.I))
         has_deeplink_label = bool(re.search(r"Deeplink", full_text, flags=re.I))
-        has_products_tool = has_products_label and has_deeplink_label
-        tools_text = "Товары + Deeplink" if has_products_tool else ""
         has_russia = bool(re.search(r"Россия", full_text, flags=re.I))
+        has_products_tool = has_products_label and has_deeplink_label
         program.update({
             "product_feed_tool_public": has_products_tool,
             "russia_publicly_listed": has_russia,
-            "public_tools_excerpt": tools_text[:220],
+            "public_tools_excerpt": "Товары + Deeplink" if has_products_tool else "",
             "check": "ok",
+            "http_status": response.status_code,
+            "final_url": response.url,
+            "html_bytes": len(response.content),
+            "page_title": title[:180],
+            "debug_labels": {"products": has_products_label, "deeplink": has_deeplink_label, "russia": has_russia},
         })
     except requests.RequestException as exc:
         program.update({"check": "error", "error_type": type(exc).__name__})
     return program
-
 
 def github_api(method, path, **kwargs):
     if not TOKEN:
@@ -220,6 +220,7 @@ def main():
         "page_errors": errors,
         "issue_sync": issue_result,
         "candidates": candidates,
+        "seed_diagnostics": [item for item in checked if item.get("slug") in {seed["slug"] for seed in SEED_PROGRAMS}],
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
