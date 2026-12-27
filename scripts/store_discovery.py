@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Discover Admitad electronics advertisers that publicly expose product-feed tools.
+
+This scanner never accesses the user's Admitad account and never claims that a
+publicly listed feed is enabled for that account. It only creates a review list.
+"""
+import json
+import os
+import re
+import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from html import unescape
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlparse
+
+import requests
+
+BASE = "https://www.admitad.ru"
+CATEGORY_URL = BASE + "/store/internet-magaziny/elektronika-i-bytovaya-tehnika/"
+REPOSITORY = os.environ.get("GITHUB_REPOSITORY", "mrstepan15251/tsenoskop")
+TOKEN = os.environ.get("GITHUB_TOKEN", "")
+ISSUE_TITLE = "Новые магазины для подключения в «Ценоскоп»"
+HEADERS = {
+    "User-Agent": "TsenoskopCatalogBot/1.0 (+https://github.com/" + REPOSITORY + ")",
+    "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.5",
+}
+GITHUB_HEADERS = {
+    "Accept": "application/vnd.github+json",
+    "Authorization": "Bearer " + TOKEN,
+    "X-GitHub-Api-Version": "2022-11-28",
+}
+TIMEOUT = 25
+MAX_PROGRAMS = 100
+EXCLUDED_SLUGS = {"xcom-shop", "biggeek"}
+
+
+class AnchorParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links = []
+        self._href = None
+        self._parts = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self._href = dict(attrs).get("href")
+            self._parts = []
+
+    def handle_data(self, data):
+        if self._href is not None:
+            self._parts.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._href is not None:
+            self.links.append((self._href, " ".join(" ".join(self._parts).split())))
+            self._href = None
+            self._parts = []
+
+
+def get(url):
+    response = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
+    response.raise_for_status()
+    return response.text
+
+
+def canonical_program_url(href):
+    absolute = urljoin(BASE, href)
+    parsed = urlparse(absolute)
+    match = re.match(r"^/store/offers/([^/?#]+)/?", parsed.path)
+    if parsed.netloc not in {"www.admitad.ru", "admitad.ru"} or not match:
+        return None
+    slug = match.group(1).lower()
+    return slug, BASE + "/store/offers/" + slug + "/"
+
+
+def discover_listing_pages(first_html):
+    parser = AnchorParser()
+    parser.feed(first_html)
+    pages = [CATEGORY_URL]
+    for href, label in parser.links:
+        if label in {"2", "3", "4", "5", "След.", "Следующая"}:
+            absolute = urljoin(BASE, href)
+            parsed = urlparse(absolute)
+            if parsed.netloc.endswith("admitad.ru") and "/store/" in parsed.path and absolute not in pages:
+                pages.append(absolute)
+    return pages[:6]
+
+
+def discover_programs():
+    first = get(CATEGORY_URL)
+    listing_pages = discover_listing_pages(first)
+    programs = {}
+    for page_url in listing_pages:
+        html = first if page_url == CATEGORY_URL else get(page_url)
+        parser = AnchorParser()
+        parser.feed(html)
+        for href, label in parser.links:
+            result = canonical_program_url(href)
+            if not result:
+                continue
+            slug, url = result
+            if slug in EXCLUDED_SLUGS or not label:
+                continue
+            programs.setdefault(slug, {"slug": slug, "name": label, "url": url})
+            if len(programs) >= MAX_PROGRAMS:
+                break
+    return list(programs.values()), listing_pages
+
+
+def inspect_program(program):
+    try:
+        html = get(program["url"])
+        match = re.search(r"Инструменты(.*?)Категории", html, flags=re.I | re.S)
+        tools_text = unescape(re.sub(r"<[^>]+>", " ", match.group(1))) if match else ""
+        tools_text = " ".join(tools_text.split())
+        has_products_tool = bool(re.search(r"\bТовары\b", tools_text, flags=re.I))
+        full_text = unescape(re.sub(r"<[^>]+>", " ", html))
+        has_russia = bool(re.search(r"Россия", full_text, flags=re.I))
+        program.update({
+            "product_feed_tool_public": has_products_tool,
+            "russia_publicly_listed": has_russia,
+            "public_tools_excerpt": tools_text[:220],
+            "check": "ok",
+        })
+    except requests.RequestException as exc:
+        program.update({"check": "error", "error_type": type(exc).__name__})
+    return program
+
+
+def github_api(method, path, **kwargs):
+    if not TOKEN:
+        raise RuntimeError("GITHUB_TOKEN unavailable")
+    response = requests.request(
+        method, "https://api.github.com" + path,
+        headers=GITHUB_HEADERS, timeout=TIMEOUT, **kwargs
+    )
+    if not response.ok:
+        raise RuntimeError("GitHub API failed with HTTP " + str(response.status_code))
+    return response.json() if response.content else {}
+
+
+def publish_issue(candidates, total, errors):
+    if not TOKEN:
+        return "skipped_no_token"
+    path = "/repos/" + REPOSITORY + "/issues"
+    open_issues = github_api("GET", path, params={"state": "open", "per_page": 100})
+    current = next((item for item in open_issues if item.get("title") == ISSUE_TITLE), None)
+
+    lines = [
+        "Еженедельный автоматический поиск магазинов для каталога «Ценоскоп».",
+        "",
+        f"- Найдено программ в публичном разделе электроники: {total}",
+        f"- Программ с публичным инструментом «Товары»: {len(candidates)}",
+        f"- Ошибок проверки страниц: {errors}",
+        "",
+        "## Кандидаты, которые стоит проверить в аккаунте Admitad",
+        "",
+    ]
+    if candidates:
+        for item in candidates:
+            region = "Россия указана" if item.get("russia_publicly_listed") else "География не подтверждена"
+            lines.append(
+                f"- **[{item['name']}]({item['url']})** — товарный инструмент публично указан; {region}."
+            )
+    else:
+        lines.append("В этот раз подходящих публичных карточек не найдено.")
+    lines += [
+        "",
+        "## Важно",
+        "",
+        "- Публичное наличие инструмента «Товары» не подтверждает, что фид доступен именно в аккаунте веб-мастера.",
+        "- До появления реального фида и партнёрской ссылки магазин не подключается к базе.",
+        "- Приоритет «Ценоскопа» — низкая итоговая цена для покупателя, включая доставку и наличие; комиссия вторична.",
+        "- Бот не отправляет заявки на подключение и не использует чужие учётные данные.",
+        "",
+        "Проверка основана на публичном каталоге Admitad: " + CATEGORY_URL,
+    ]
+    body = "\n".join(lines)
+    if current:
+        github_api("PATCH", path + "/" + str(current["number"]), json={"body": body})
+        return "updated_issue_" + str(current["number"])
+    created = github_api("POST", path, json={"title": ISSUE_TITLE, "body": body})
+    return "created_issue_" + str(created.get("number"))
+
+
+def main():
+    programs, pages = discover_programs()
+    checked = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(inspect_program, item) for item in programs]
+        for future in as_completed(futures):
+            checked.append(future.result())
+    checked.sort(key=lambda item: (not item.get("product_feed_tool_public", False), item["name"].casefold()))
+    candidates = [item for item in checked if item.get("product_feed_tool_public")]
+    errors = sum(1 for item in checked if item.get("check") != "ok")
+    issue_result = publish_issue(candidates, len(programs), errors)
+
+    report = {
+        "category_url": CATEGORY_URL,
+        "listing_pages_checked": pages,
+        "programs_discovered": len(programs),
+        "program_pages_checked": len(checked),
+        "programs_with_public_products_tool": len(candidates),
+        "page_errors": errors,
+        "issue_sync": issue_result,
+        "candidates": candidates,
+    }
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write("# Поиск новых магазинов Admitad\n\n")
+            out.write(f"- Найдено программ: **{len(programs)}**\n")
+            out.write(f"- Публично указан инструмент «Товары»: **{len(candidates)}**\n")
+            out.write(f"- Ошибок страниц: **{errors}**\n")
+            out.write(f"- GitHub Issue: **{issue_result}**\n\n")
+            for item in candidates:
+                out.write(f"- [{item['name']}]({item['url']}) — товарный инструмент указан публично; ")
+                out.write("Россия указана.\n" if item.get("russia_publicly_listed") else "география не подтверждена.\n")
+            out.write("\n> Доступность фида в личном кабинете и реальные цены требуют отдельной проверки.\n")
+    return 0 if not errors else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        print("Store discovery failed: " + type(exc).__name__ + ": " + str(exc), file=sys.stderr)
+        sys.exit(1)
