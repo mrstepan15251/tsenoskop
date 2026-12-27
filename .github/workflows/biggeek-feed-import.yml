@@ -1,6 +1,10 @@
 name: BIGGEEK feed import
 
 on:
+  push:
+    paths:
+      - "scripts/biggeek_import.py"
+      - ".github/workflows/biggeek-feed-import.yml"
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch:
@@ -43,5 +47,7 @@ jobs:
           BIGGEEK_FEED_URL: ${{ secrets.BIGGEEK_FEED_URL }}
           SUPABASE_URL: https://odmuyzqenuptdlgvrtuq.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          # Push-triggered validation is always dry-run; only the daily schedule
+          # or an explicitly confirmed manual run can write to Supabase.
+          DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false && 'false') || 'true' }}
         run: python scripts/biggeek_import.py
