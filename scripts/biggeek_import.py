@@ -55,8 +55,10 @@ def slug(category):
     # Match the category keys already supported by the storefront. Put
     # accessories before device names so "cases for iPhone" stay accessories.
     rules = [
-        (r"чехол|защитн.*стекл|плёнк|пленк|ремеш|браслет|зарядн|кабел|картхолдер|бумажник|подставк|док.?станц|рюкзак|сумк|аксессуар|стилус|держател|креплен", "accessories"),
+        # Accessory wording must win over the device named as its compatibility target.
+        (r"чехол|накладк|обложк|защитн.*(?:стекл|пластин|экран)|плёнк|пленк|ремеш|браслет|зарядн|кабел|картхолдер|бумажник|подставк|док.?станц|рюкзак|сумк|аксессуар|стилус|держател|креплен|usb.?хаб|хаб.?usb", "accessories"),
         (r"наушник|гарнитур|акустическ|колонк|динамик|аудио|микрофон", "audio"),
+        (r"телевизор|медиаплеер|apple tv|tv streamer", "tv"),
         (r"ноутбук|macbook", "laptops"),
         (r"смартфон|iphone|телефон", "phones"),
         (r"планшет|ipad|электронн.*книг", "tablets"),
@@ -65,8 +67,7 @@ def slug(category):
         (r"жестк|ssd|накопител|флеш|карты памяти", "storage"),
         (r"видеокарт|процессор|материнск|оперативн|комплектующ", "components"),
         (r"сервер", "servers"),
-        (r"роутер|сетев|wi.?fi", "network"),
-        (r"телевизор|медиаплеер|apple tv", "tv")]
+        (r"роутер|маршрутизатор|коммутатор|сетев.*(?:оборуд|устройств)|wi.?fi", "network")]
     for pattern, value in rules:
         if re.search(pattern, n):
             return value
