@@ -104,7 +104,7 @@ def sync_github_issue(issues, report):
         if current:
             github_request("PATCH", f"{path}/{current['number']}", json={"body": body})
             return f"updated_issue_{current['number']}"
-        created = github_request("POST", path, json={"title": ISSUE_TITLE, "body": body, "labels": ["automated-monitoring"]})
+        created = github_request("POST", path, json={"title": ISSUE_TITLE, "body": body})
         return f"created_issue_{created.get('number')}"
     if current:
         github_request(
