@@ -119,7 +119,8 @@ def sync_github_issue(issues, report):
             + f"- Магазины: {json.dumps(report['offers_by_shop'], ensure_ascii=False)}\n"
             + f"- Групп одинакового GTIN: {report['duplicate_gtin_groups']}\n"
             + f"- Повторных предложений магазина для товара: {report['duplicate_shop_product_groups']}\n"
-            + f"- Подозрительных ценовых выбросов: {report['price_outliers_count']}\n"
+            + f"- Подозрительных межмагазинных ценовых различий: {report['price_outliers_count']}\n"
+            + f"- Карточек с 20+ предложениями одного магазина: {report['oversized_product_groups_count']}\n"
             + f"- Некорректной стоимости доставки: {report['invalid_delivery_prices']}\n"
             + (f"\nПоследний запуск BIGGEEK: {report.get('biggeek_import', {}).get('run_url', 'нет данных')}\n")
             + "\n> Агент работает в режиме read-only: не удаляет и не объединяет товары, не меняет цены и предложения. "
