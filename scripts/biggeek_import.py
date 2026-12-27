@@ -103,29 +103,27 @@ def get_existing():
     return gtin, brand_model, source, model_aliases, ambiguous_model_keys
 
 def canonical_path(o):
-    """Return a stable product identity; never use a shared affiliate redirect path."""
+    """Use only a real absolute destination URL; never key products by redirect paths."""
     params = o.get("_params", {})
     raw = txt(params.get("productUrl")) or ""
-    # Admitad may prefix the destination as "productUrl:https://...".
-    # Preserve the URL scheme when the value is already an absolute URL.
+    # Some feeds prefix values with "productUrl:".
     if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:https?://", raw):
         raw = raw.split(":", 1)[1]
     if raw.startswith("//"):
         raw = "https:" + raw
     try:
         parsed = urlparse(raw)
-        if parsed.scheme in ("http", "https") and parsed.netloc:
-            # The destination product URL is the identity. Tracking query strings
-            # are intentionally excluded to keep source IDs stable.
-            path = parsed.path.lower().rstrip("/")
-            return path or ("/" + parsed.netloc.lower())
-        if raw.startswith("/"):
-            return raw.split("?", 1)[0].lower().rstrip("/") or raw
+        if parsed.scheme in ("http", "https") and parsed.hostname:
+            host = parsed.hostname.lower()
+            path = parsed.path.rstrip("/")
+            # Keep host as part of identity. Ignore query strings because these
+            # frequently contain affiliate/tracking parameters.
+            if path and path != "/":
+                return host + path
     except Exception:
         pass
-    # Affiliate deeplinks commonly share one redirect path across thousands
-    # of products. Falling back to that path silently merges unrelated items.
-    # A unique feed offer ID is safer than a false product match.
+    # Relative paths such as /g/<token> are commonly shared affiliate redirects,
+    # not product destinations. A unique feed offer ID prevents mass collisions.
     return "offer-id:" + str(o.get("id") or "")
 
 def make_item(o, categories, gtin_map, brand_model_map, model_aliases, ambiguous_model_keys):
