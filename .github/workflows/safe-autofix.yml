@@ -1,0 +1,40 @@
+name: Tsenoskop safe automatic fixes
+
+on:
+  schedule:
+    - cron: '45 6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/safe_autofix.py'
+      - '.github/workflows/safe-autofix.yml'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: tsenoskop-safe-autofix
+  cancel-in-progress: false
+
+jobs:
+  autofix:
+    name: Format one Python file and open a review PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install formatter and API client
+        run: pip install "ruff>=0.11,<1" "requests>=2.32,<3"
+      - name: Run safe autofix
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: python scripts/safe_autofix.py
