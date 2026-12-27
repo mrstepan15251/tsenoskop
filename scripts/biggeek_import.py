@@ -72,15 +72,16 @@ def get_existing():
         if len(page) < 1000:
             break
         start += len(page)
-    gtin, brand_model, source = {}, {}, {}
+    gtin, brand_model, source, model_aliases = {}, {}, {}, {}
     for p in rows:
         if p.get("gtin"):
             gtin[str(p["gtin"])] = p
         if p.get("brand") and p.get("model"):
             brand_model[norm(p["brand"]) + "|" + norm(p["model"])] = p
+            model_aliases.setdefault(norm(p["brand"]), []).append((norm(p["model"]), p))
         if p.get("source_id"):
             source[p["source_id"]] = p
-    return gtin, brand_model, source
+    return gtin, brand_model, source, model_aliases
 
 def canonical_path(o):
     params = o.get("_params", {})
@@ -93,22 +94,46 @@ def canonical_path(o):
     except Exception:
         return str(o.get("id") or "")
 
-def make_item(o, categories, gtin_map, brand_model_map):
+def make_item(o, categories, gtin_map, brand_model_map, model_aliases):
     name, price, affiliate = txt(o.get("name")), number(o.get("price")), txt(o.get("url"))
     if not name or not price or price <= 0 or not affiliate:
         return None
     brand = txt(o.get("vendor"))
     model = txt(o.get("model")) or txt(o.get("vendorCode"))
-    barcode_raw = txt(o.get("barcode"))
-    barcode_match = re.search(r"\b\d{8,14}\b", barcode_raw or "")
-    barcode = barcode_match.group(0) if barcode_match else None
+    params = o.get("_params", {})
+    barcode_candidates = [txt(o.get("barcode"))]
+    for key, value in params.items():
+        key_norm = norm(key)
+        if any(marker in key_norm for marker in ("штрихкод", "ean", "gtin", "upc", "баркод")):
+            barcode_candidates.append(txt(value))
+    barcode = None
+    for raw_code in barcode_candidates:
+        code_match = re.search(r"(?<!\d)\d{8,14}(?!\d)", raw_code or "")
+        if code_match:
+            barcode = code_match.group(0)
+            break
     category_name = categories.get(str(o.get("categoryId") or ""), "Электроника")
     path_key = canonical_path(o)
     source_id = "biggeek:" + quote(path_key, safe="/._-")[:400]
     match = (gtin_map.get(barcode) if barcode else None)
+    match_kind = "gtin" if match else None
     if not match and brand and model:
         match = brand_model_map.get(norm(brand) + "|" + norm(model))
-    params = o.get("_params", {})
+        if match:
+            match_kind = "brand_model_exact"
+    if not match and brand:
+        brand_key = norm(brand)
+        feed_values = [norm(model), norm(o.get("vendorCode")), norm(name)]
+        feed_values = [v for v in feed_values if len(v) >= 6]
+        candidates = {}
+        for alias, product in model_aliases.get(brand_key, []):
+            if len(alias) < 6:
+                continue
+            if any(alias in value or value in alias for value in feed_values):
+                candidates[product["id"]] = product
+        if len(candidates) == 1:
+            match = next(iter(candidates.values()))
+            match_kind = "brand_model_relaxed"
     image = params.get("productPicture") or params.get("extra_picture")
     if image and ":" in image:
         image = image.split(":", 1)[1]
@@ -121,7 +146,7 @@ def make_item(o, categories, gtin_map, brand_model_map):
             "currency": "RUB" if (txt(o.get("currencyId")) or "RUB") == "RUR" else (txt(o.get("currencyId")) or "RUB"),
             "product_url": affiliate,
             "availability": "out_of_stock" if txt(o.get("available")) == "false" else "in_stock",
-            "path_key": path_key, "match": match}
+            "path_key": path_key, "match": match, "match_kind": match_kind}
 
 def write_batch(items, gtin_map, brand_model_map, source_map):
     groups = {}
@@ -180,11 +205,14 @@ def main():
         feed_url = urlunparse(parsed)
     else:
         feed_url = FEED_URL
-    gtin_map, brand_model_map, source_map = get_existing()
+    gtin_map, brand_model_map, source_map, model_aliases = get_existing()
     categories, batch = {}, []
     counts = {"feed_offer_count": 0, "valid_offer_count": 0, "category_count": 0,
               "offers_upserted": 0, "new_product_rows_upserted": 0}
     groups_seen, matched_seen, new_seen = set(), set(), set()
+    diagnostics = {"offers_with_barcode": 0, "offers_with_brand_model": 0,
+                   "gtin_matches": 0, "exact_brand_model_matches": 0,
+                   "relaxed_model_matches": 0, "ambiguous_model_candidates": 0}
     with requests.get(feed_url, headers={"Accept": "application/xml, text/xml"},
                       stream=True, timeout=(30, 180), allow_redirects=False) as response:
         if response.status_code != 200:
@@ -222,9 +250,19 @@ def main():
                 if pname and value:
                     current_offer["_params"][pname] = value
             elif tag == "offer" and parent == "offers" and current_offer is not None:
-                item = make_item(current_offer, categories, gtin_map, brand_model_map)
+                item = make_item(current_offer, categories, gtin_map, brand_model_map, model_aliases)
                 if item:
                     counts["valid_offer_count"] += 1
+                    if item["gtin"]:
+                        diagnostics["offers_with_barcode"] += 1
+                    if item["brand"] and item["model"]:
+                        diagnostics["offers_with_brand_model"] += 1
+                    if item["match_kind"] == "gtin":
+                        diagnostics["gtin_matches"] += 1
+                    elif item["match_kind"] == "brand_model_exact":
+                        diagnostics["exact_brand_model_matches"] += 1
+                    elif item["match_kind"] == "brand_model_relaxed":
+                        diagnostics["relaxed_model_matches"] += 1
                     key = ("id:" + str(item["match"]["id"])) if item["match"] else ("src:" + item["source_id"])
                     groups_seen.add(key)
                     (matched_seen if item["match"] else new_seen).add(key)
@@ -250,7 +288,7 @@ def main():
     result = {"ok": True, "stage": "dry_run" if DRY_RUN else "import_complete",
               "shop_name": shop_name, **counts, "unique_product_groups": len(groups_seen),
               "matched_existing_products": len(matched_seen), "new_product_groups": len(new_seen),
-              "dry_run": DRY_RUN}
+              "dry_run": DRY_RUN, "matching_diagnostics": diagnostics}
     print(json.dumps(result, ensure_ascii=False))
 if __name__ == "__main__":
     try:
