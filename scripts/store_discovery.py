@@ -110,11 +110,15 @@ def discover_programs():
 def inspect_program(program):
     try:
         html = get(program["url"])
-        match = re.search(r"Инструменты(.*?)Категории", html, flags=re.I | re.S)
-        tools_text = unescape(re.sub(r"<[^>]+>", " ", match.group(1))) if match else ""
-        tools_text = " ".join(tools_text.split())
-        has_products_tool = bool(re.search(r"\bТовары\b", tools_text, flags=re.I))
+        # Strip markup before locating headings: Admitad inserts tags between
+        # heading words and tool labels, so matching the raw HTML is brittle.
         full_text = unescape(re.sub(r"<[^>]+>", " ", html))
+        full_text = re.sub(r"\\s+", " ", full_text).strip()
+        start_heading = re.search(r"Инструменты", full_text, flags=re.I)
+        end_heading = re.search(r"Категории", full_text[start_heading.end():], flags=re.I) if start_heading else None
+        tools_text = full_text[start_heading.end():start_heading.end() + end_heading.start()] if start_heading and end_heading else ""
+        tools_text = " ".join(tools_text.split())
+        has_products_tool = bool(re.search(r"(?<![А-Яа-яЁё])Товары(?![А-Яа-яЁё])", tools_text, flags=re.I))
         has_russia = bool(re.search(r"Россия", full_text, flags=re.I))
         program.update({
             "product_feed_tool_public": has_products_tool,
