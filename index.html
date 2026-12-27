@@ -57,6 +57,10 @@ h1{font-size:clamp(27px,5vw,38px);line-height:1.12;margin:0 0 12px}
 .product:hover{border-color:#3e718c;transform:translateY(-2px)}
 .product h2{font-size:19px;line-height:1.35}
 .product-summary{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px}
+.spec-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:7px;margin:12px 0 16px}
+.spec-item{background:#0b1c31;border:1px solid #294664;border-radius:8px;padding:9px 10px;min-width:0}
+.spec-label{display:block;color:#8296ad;font-size:11px;margin-bottom:4px}
+.spec-value{display:block;color:#dce8f4;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
 .best-price{display:inline-flex;align-items:center;gap:6px;background:#123d35;border:1px solid #28775f;color:#83f0bd;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:bold}
 .offer.best-offer{border-color:#2b9c75;background:#0d2b2a}
 .offer-badge{display:inline-block;background:#174b3d;color:#9af3c9;border-radius:6px;padding:5px 8px;font-size:11px;font-weight:bold;margin-bottom:9px}
@@ -189,6 +193,61 @@ function element(tag, className, value) {
   return el;
 }
 
+function getSpecificationItems(specs) {
+  const result = [];
+  const parameters = specs && specs.parameters && typeof specs.parameters === "object"
+    ? specs.parameters
+    : {};
+
+  const labelMap = {
+    processor: "Процессор",
+    cpu: "Процессор",
+    ram: "Оперативная память",
+    memory: "Память",
+    storage: "Накопитель",
+    display: "Экран",
+    screen: "Экран",
+    diagonal: "Диагональ",
+    resolution: "Разрешение",
+    graphics: "Графика",
+    gpu: "Видеокарта",
+    color: "Цвет",
+    connection: "Подключение",
+    interface: "Интерфейс",
+    capacity: "Ёмкость",
+    power: "Мощность"
+  };
+
+  Object.entries(parameters).forEach(([rawKey, rawValue]) => {
+    if (result.length >= 5 || rawValue == null || typeof rawValue !== "string") return;
+    const value = rawValue
+      .replace(/<[^>]*>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!value || /^(да|нет)$/i.test(value)) return;
+
+    const key = String(rawKey).trim();
+    const label = labelMap[key.toLowerCase()] || key;
+    if (key.toLowerCase() === "param") {
+      result.push(["Основные параметры", value.slice(0, 220)]);
+    } else if (label && label.length <= 35 && value.length <= 100) {
+      result.push([label, value]);
+    }
+  });
+
+  if (!result.length && typeof specs.description === "string" && specs.description.trim()) {
+    const description = specs.description
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (description) result.push(["Описание", description.slice(0, 220)]);
+  }
+
+  return result.slice(0, 5);
+}
+
 function getProductSortPrice(product) {
   const productOffers = offers.filter(
     offer => String(offer.product_id) === String(product.id) &&
@@ -286,13 +345,25 @@ function render() {
     }
 
     const details = [
-      specs.description,
       specs.vendor_code ? "Артикул: " + specs.vendor_code : "",
       specs.feed_category ? "Раздел: " + specs.feed_category : ""
     ].filter(Boolean).join(" · ");
 
     if (details) {
       card.appendChild(element("p", "muted", details));
+    }
+
+    const specificationItems = getSpecificationItems(specs);
+    if (specificationItems.length) {
+      card.appendChild(element("h3", "", "Характеристики"));
+      const specList = element("div", "spec-list");
+      specificationItems.forEach(([label, value]) => {
+        const specItem = element("div", "spec-item");
+        specItem.appendChild(element("span", "spec-label", label));
+        specItem.appendChild(element("span", "spec-value", value));
+        specList.appendChild(specItem);
+      });
+      card.appendChild(specList);
     }
 
     productOffers.sort((a,b) => {
