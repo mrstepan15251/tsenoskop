@@ -24,7 +24,7 @@ jobs:
       - name: Check required secrets
         env:
           BIGGEEK_FEED_URL: ${{ secrets.BIGGEEK_FEED_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_URL: https://odmuyzqenuptdlgvrtuq.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           test -n "$BIGGEEK_FEED_URL" || (echo "Missing BIGGEEK_FEED_URL secret" && exit 1)
@@ -39,7 +39,7 @@ jobs:
       - name: Run BIGGEEK importer
         env:
           BIGGEEK_FEED_URL: ${{ secrets.BIGGEEK_FEED_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_URL: https://odmuyzqenuptdlgvrtuq.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: python scripts/biggeek_import.py
