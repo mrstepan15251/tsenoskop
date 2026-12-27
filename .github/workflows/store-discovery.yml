@@ -1,0 +1,32 @@
+name: Tsenoskop store discovery
+
+on:
+  schedule:
+    - cron: '15 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: tsenoskop-store-discovery
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    name: Discover electronics advertisers with product feeds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependency
+        run: pip install "requests>=2.32,<3"
+      - name: Scan public Admitad catalog
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python scripts/store_discovery.py
