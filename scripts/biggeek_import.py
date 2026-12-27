@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Stream Admitad BIGGEEK YML into Supabase in bounded batches."""
+import json, os, re, sys, time
+from urllib.parse import quote, urlparse
+import requests
+from xml.etree import ElementTree as ET
+
+FEED_URL = os.environ["BIGGEEK_FEED_URL"]
+SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
+SUPABASE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+DRY_RUN = os.environ.get("DRY_RUN", "true").lower() == "true"
+BATCH_SIZE = 100
+SHOP = "BIGGEEK"
+
+def api(method, table, *, params=None, payload=None, prefer=None, extra_headers=None):
+    headers = {"apikey": SUPABASE_KEY, "Authorization": f"Bearer {SUPABASE_KEY}",
+               "Content-Type": "application/json", "Accept": "application/json"}
+    if prefer:
+        headers["Prefer"] = prefer
+    if extra_headers:
+        headers.update(extra_headers)
+    url = f"{SUPABASE_URL}/rest/v1/{table}"
+    for attempt in range(4):
+        try:
+            r = requests.request(method, url, params=params, json=payload, headers=headers, timeout=90)
+            if r.status_code in (429, 500, 502, 503, 504) and attempt < 3:
+                time.sleep(2 ** attempt)
+                continue
+            if not r.ok:
+                raise RuntimeError(f"Supabase {table} request failed: HTTP {r.status_code}")
+            return r.json() if r.content else []
+        except requests.RequestException:
+            if attempt == 3:
+                raise RuntimeError(f"Network error while accessing Supabase {table}")
+            time.sleep(2 ** attempt)
+    return []
+
+def norm(v):
+    return re.sub(r"[^a-z0-9а-яё]+", "", str(v or "").strip().lower())
+
+def txt(v):
+    return str(v).strip() if v is not None and str(v).strip() else None
+
+def number(v):
+    try:
+        return float(str(v).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+
+def slug(category):
+    n = (category or "").lower()
+    rules = [
+        (r"ноутбук|macbook", "laptops"), (r"смартфон|iphone|телефон", "phones"),
+        (r"планшет|ipad", "tablets"), (r"монитор|дисплей", "monitors"),
+        (r"принтер|мфу|сканер", "printers"), (r"жестк|ssd|накопител|флеш|карты памяти", "storage"),
+        (r"видеокарт|процессор|материнск|оперативн|комплектующ", "components"),
+        (r"сервер", "servers"), (r"роутер|сетев|wi.?fi", "network"),
+        (r"телевизор|медиаплеер|apple tv", "tv")]
+    for pattern, value in rules:
+        if re.search(pattern, n):
+            return value
+    return "electronics"
+
+def get_existing():
+    rows, start = [], 0
+    while True:
+        page = api("GET", "products", params={
+            "select": "id,name,brand,model,gtin,source_id,category",
+            "order": "id.asc", "limit": 1000, "offset": start})
+        rows.extend(page)
+        if len(page) < 1000:
+            break
+        start += len(page)
+    gtin, brand_model, source = {}, {}, {}
+    for p in rows:
+        if p.get("gtin"):
+            gtin[str(p["gtin"])] = p
+        if p.get("brand") and p.get("model"):
+            brand_model[norm(p["brand"]) + "|" + norm(p["model"])] = p
+        if p.get("source_id"):
+            source[p["source_id"]] = p
+    return gtin, brand_model, source
+
+def canonical_path(o):
+    params = o.get("_params", {})
+    raw = params.get("productUrl") or ""
+    if ":" in raw:
+        raw = raw.split(":", 1)[1]
+    candidate = raw if raw.startswith("http") else (o.get("url") or "")
+    try:
+        return urlparse(candidate).path.lower().rstrip("/") or str(o.get("id") or "")
+    except Exception:
+        return str(o.get("id") or "")
+
+def make_item(o, categories, gtin_map, brand_model_map):
+    name, price, affiliate = txt(o.get("name")), number(o.get("price")), txt(o.get("url"))
+    if not name or not price or price <= 0 or not affiliate:
+        return None
+    brand = txt(o.get("vendor"))
+    model = txt(o.get("model")) or txt(o.get("vendorCode"))
+    barcode_raw = txt(o.get("barcode"))
+    barcode_match = re.search(r"\b\d{8,14}\b", barcode_raw or "")
+    barcode = barcode_match.group(0) if barcode_match else None
+    category_name = categories.get(str(o.get("categoryId") or ""), "Электроника")
+    path_key = canonical_path(o)
+    source_id = "biggeek:" + quote(path_key, safe="/._-")[:400]
+    match = (gtin_map.get(barcode) if barcode else None)
+    if not match and brand and model:
+        match = brand_model_map.get(norm(brand) + "|" + norm(model))
+    params = o.get("_params", {})
+    image = params.get("productPicture") or params.get("extra_picture")
+    if image and ":" in image:
+        image = image.split(":", 1)[1]
+    specs = {"source": "Admitad BIGGEEK", "feed_category_id": txt(o.get("categoryId")),
+             "feed_category": category_name, "article": params.get("Артикул"),
+             "parameters": params, "image_urls": [image] if image else []}
+    return {"source_id": source_id, "name": name, "brand": brand, "model": model,
+            "gtin": barcode, "category": slug(category_name), "specifications": specs,
+            "price": price, "old_price": number(o.get("oldprice")),
+            "currency": "RUB" if (txt(o.get("currencyId")) or "RUB") == "RUR" else (txt(o.get("currencyId")) or "RUB"),
+            "product_url": affiliate,
+            "availability": "out_of_stock" if txt(o.get("available")) == "false" else "in_stock",
+            "path_key": path_key, "match": match}
+
+def write_batch(items, gtin_map, brand_model_map, source_map):
+    groups = {}
+    for x in items:
+        match = x["match"]
+        key = "id:" + str(match["id"]) if match else "src:" + x["source_id"]
+        groups.setdefault(key, {"match": match, "first": x, "items": []})["items"].append(x)
+    product_rows = []
+    for key, group in groups.items():
+        x = group["first"]
+        if not group["match"]:
+            product_rows.append({k: x[k] for k in ("source_id", "name", "brand", "model", "gtin", "category", "specifications")})
+    id_by_key = {key: group["match"]["id"] for key, group in groups.items() if group["match"]}
+    if product_rows:
+        saved = api("POST", "products", params={"on_conflict": "source_id"},
+                    payload=product_rows, prefer="resolution=merge-duplicates,return=representation")
+        returned = {row["source_id"]: row for row in saved}
+        for key, group in groups.items():
+            if group["match"]:
+                continue
+            row = returned.get(group["first"]["source_id"]) or source_map.get(group["first"]["source_id"])
+            if not row:
+                raise RuntimeError("Product upsert returned no product identifier")
+            id_by_key[key] = row["id"]
+            source_map[row["source_id"]] = row
+            if row.get("gtin"):
+                gtin_map[str(row["gtin"])] = row
+            if row.get("brand") and row.get("model"):
+                brand_model_map[norm(row["brand"]) + "|" + norm(row["model"])] = row
+    offer_rows = {}
+    for key, group in groups.items():
+        product_id = id_by_key.get(key)
+        if not product_id:
+            raise RuntimeError("Unable to resolve product identifier")
+        for x in group["items"]:
+            row = {"product_id": product_id, "shop_name": SHOP, "price": x["price"],
+                   "old_price": x["old_price"], "currency": x["currency"],
+                   "product_url": x["product_url"], "availability": x["availability"]}
+            offer_rows[str(product_id) + "|" + x["product_url"]] = row
+    saved = api("POST", "offers", params={"on_conflict": "product_id,shop_name,product_url"},
+                payload=list(offer_rows.values()),
+                prefer="resolution=merge-duplicates,return=minimal")
+    return len(offer_rows), len(product_rows)
+
+def main():
+    parsed = urlparse(FEED_URL)
+    if parsed.scheme != "https" or parsed.hostname != "export.admitad.ru":
+        raise RuntimeError("BIGGEEK feed host/protocol validation failed")
+    gtin_map, brand_model_map, source_map = get_existing()
+    categories, batch = {}, []
+    counts = {"feed_offer_count": 0, "valid_offer_count": 0, "category_count": 0,
+              "offers_upserted": 0, "new_product_rows_upserted": 0}
+    groups_seen, matched_seen, new_seen = set(), set(), set()
+    with requests.get(FEED_URL, headers={"Accept": "application/xml, text/xml"},
+                      stream=True, timeout=(30, 180), allow_redirects=False) as response:
+        if response.status_code != 200:
+            raise RuntimeError(f"Admitad feed request failed: HTTP {response.status_code}")
+        response.raw.decode_content = True
+        stack = []
+        shop_name = None
+        current_offer = None
+        for event, elem in ET.iterparse(response.raw, events=("start", "end")):
+            tag = elem.tag.rsplit("}", 1)[-1]
+            if event == "start":
+                stack.append(tag)
+                if tag == "offer" and len(stack) >= 3 and stack[-2] == "offers":
+                    counts["feed_offer_count"] += 1
+                    current_offer = {"id": elem.attrib.get("id"), "_params": {}}
+                elif tag == "category" and len(stack) >= 3 and stack[-2] == "categories":
+                    current_offer = current_offer
+                elif tag == "param" and current_offer is not None and stack[-2:] == ["offer", "param"]:
+                    current_offer["_param_name"] = elem.attrib.get("name")
+                continue
+            parent = stack[-2] if len(stack) >= 2 else ""
+            value = (elem.text or "").strip()
+            if tag == "name" and stack[-2:] == ["shop", "name"]:
+                shop_name = value
+            elif tag == "category" and parent == "categories":
+                if value:
+                    categories[elem.attrib.get("id", "")] = value
+                counts["category_count"] += 1
+            elif current_offer is not None and parent == "offer" and tag in (
+                "name", "vendor", "model", "barcode", "vendorCode", "price",
+                "oldprice", "currencyId", "categoryId", "url", "available"):
+                current_offer[tag] = value
+            elif current_offer is not None and tag == "param" and parent == "offer":
+                pname = current_offer.pop("_param_name", None)
+                if pname and value:
+                    current_offer["_params"][pname] = value
+            elif tag == "offer" and parent == "offers" and current_offer is not None:
+                item = make_item(current_offer, categories, gtin_map, brand_model_map)
+                if item:
+                    counts["valid_offer_count"] += 1
+                    key = ("id:" + str(item["match"]["id"])) if item["match"] else ("src:" + item["source_id"])
+                    groups_seen.add(key)
+                    (matched_seen if item["match"] else new_seen).add(key)
+                    if not DRY_RUN:
+                        batch.append(item)
+                        if len(batch) >= BATCH_SIZE:
+                            saved, products = write_batch(batch, gtin_map, brand_model_map, source_map)
+                            counts["offers_upserted"] += saved
+                            counts["new_product_rows_upserted"] += products
+                            batch.clear()
+                current_offer = None
+                elem.clear()
+            if tag == "category":
+                elem.clear()
+            if stack:
+                stack.pop()
+    if not shop_name or "биг гик" not in shop_name.lower():
+        raise RuntimeError("Feed identity validation failed; no data was imported")
+    if not DRY_RUN and batch:
+        saved, products = write_batch(batch, gtin_map, brand_model_map, source_map)
+        counts["offers_upserted"] += saved
+        counts["new_product_rows_upserted"] += products
+    result = {"ok": True, "stage": "dry_run" if DRY_RUN else "import_complete",
+              "shop_name": shop_name, **counts, "unique_product_groups": len(groups_seen),
+              "matched_existing_products": len(matched_seen), "new_product_groups": len(new_seen),
+              "dry_run": DRY_RUN}
+    print(json.dumps(result, ensure_ascii=False))
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)[:240]}, ensure_ascii=False))
+        sys.exit(1)
