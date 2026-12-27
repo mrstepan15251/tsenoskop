@@ -32,6 +32,12 @@ GITHUB_HEADERS = {
 TIMEOUT = 25
 MAX_PROGRAMS = 100
 EXCLUDED_SLUGS = {"xcom-shop", "biggeek"}
+# Manually verified public candidates are always rechecked even when the
+# category listing is paginated, personalized, or omits some advertisers.
+SEED_PROGRAMS = [
+    {"slug": "wishmaster", "name": "Wishmaster", "url": BASE + "/store/offers/wishmaster/"},
+    {"slug": "hi-store-ru", "name": "Hi Store RU", "url": BASE + "/store/offers/hi-store-ru/"},
+]
 
 
 class AnchorParser(HTMLParser):
@@ -104,6 +110,8 @@ def discover_programs():
             programs.setdefault(slug, {"slug": slug, "name": label, "url": url})
             if len(programs) >= MAX_PROGRAMS:
                 break
+    for item in SEED_PROGRAMS:
+        programs.setdefault(item["slug"], item.copy())
     return list(programs.values()), listing_pages
 
 
