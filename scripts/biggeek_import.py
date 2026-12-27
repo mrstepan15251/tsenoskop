@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stream Admitad BIGGEEK YML into Supabase in bounded batches."""
 import json, os, re, sys, time
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urlparse, urlunparse
 import requests
 from xml.etree import ElementTree as ET
 
@@ -167,14 +167,20 @@ def write_batch(items, gtin_map, brand_model_map, source_map):
 
 def main():
     parsed = urlparse(FEED_URL)
-    if parsed.scheme != "https" or parsed.hostname != "export.admitad.ru":
+    if parsed.scheme not in ("http", "https") or parsed.hostname != "export.admitad.ru":
         raise RuntimeError("BIGGEEK feed host/protocol validation failed")
+    # Admitad may provide an http download link; upgrade it before sending credentials.
+    if parsed.scheme == "http":
+        parsed = parsed._replace(scheme="https")
+        feed_url = urlunparse(parsed)
+    else:
+        feed_url = FEED_URL
     gtin_map, brand_model_map, source_map = get_existing()
     categories, batch = {}, []
     counts = {"feed_offer_count": 0, "valid_offer_count": 0, "category_count": 0,
               "offers_upserted": 0, "new_product_rows_upserted": 0}
     groups_seen, matched_seen, new_seen = set(), set(), set()
-    with requests.get(FEED_URL, headers={"Accept": "application/xml, text/xml"},
+    with requests.get(feed_url, headers={"Accept": "application/xml, text/xml"},
                       stream=True, timeout=(30, 180), allow_redirects=False) as response:
         if response.status_code != 200:
             raise RuntimeError(f"Admitad feed request failed: HTTP {response.status_code}")
