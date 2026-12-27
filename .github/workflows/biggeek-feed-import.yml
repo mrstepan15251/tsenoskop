@@ -1,0 +1,45 @@
+name: BIGGEEK feed import
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only analyze the feed; do not write to the catalog"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: biggeek-feed-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check required secrets
+        env:
+          BIGGEEK_FEED_URL: \${{ secrets.BIGGEEK_FEED_URL }}
+          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: \${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          test -n "$BIGGEEK_FEED_URL" || (echo "Missing BIGGEEK_FEED_URL secret" && exit 1)
+          test -n "$SUPABASE_URL" || (echo "Missing SUPABASE_URL secret" && exit 1)
+          test -n "$SUPABASE_SERVICE_ROLE_KEY" || (echo "Missing SUPABASE_SERVICE_ROLE_KEY secret" && exit 1)
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements-biggeek.txt
+      - name: Run BIGGEEK importer
+        env:
+          BIGGEEK_FEED_URL: \${{ secrets.BIGGEEK_FEED_URL }}
+          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: \${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DRY_RUN: \${{ inputs.dry_run }}
+        run: python scripts/biggeek_import.py
