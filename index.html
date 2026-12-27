@@ -120,13 +120,12 @@ async function getData(table, query) {
 
     try {
       const response = await fetch(
-        SUPABASE_URL + "/rest/v1/" + table + "?" + query,
+        SUPABASE_URL + "/rest/v1/" + table + "?" + query +
+          "&limit=" + pageSize + "&offset=" + offset,
         {
           headers: {
             "apikey": SUPABASE_KEY,
-            "Authorization": "Bearer " + SUPABASE_KEY,
-            "Range-Unit": "items",
-            "Range": offset + "-" + (offset + pageSize - 1)
+            "Authorization": "Bearer " + SUPABASE_KEY
           },
           signal: controller.signal
         }
@@ -371,7 +370,7 @@ async function start() {
     try {
       offers = await getData(
         "offers",
-        "select=id,product_id,shop_name,price,old_price,currency,product_url,delivery_price,availability,verified_at"
+        "select=id,product_id,shop_name,price,old_price,currency,product_url,delivery_price,availability,verified_at&order=id.asc"
       );
       render();
     } catch (error) {
