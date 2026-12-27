@@ -110,15 +110,21 @@ def discover_programs():
 def inspect_program(program):
     try:
         html = get(program["url"])
-        # Strip markup before locating headings: Admitad inserts tags between
-        # heading words and tool labels, so matching the raw HTML is brittle.
+        # Normalize the full visible page text. Admitad's page may repeat
+        # navigation headings, so do not assume the first "Инструменты" is
+        # the program's tool section.
         full_text = unescape(re.sub(r"<[^>]+>", " ", html))
         full_text = re.sub(r"\\s+", " ", full_text).strip()
-        start_heading = re.search(r"Инструменты", full_text, flags=re.I)
-        end_heading = re.search(r"Категории", full_text[start_heading.end():], flags=re.I) if start_heading else None
-        tools_text = full_text[start_heading.end():start_heading.end() + end_heading.start()] if start_heading and end_heading else ""
-        tools_text = " ".join(tools_text.split())
-        has_products_tool = bool(re.search(r"(?<![А-Яа-яЁё])Товары(?![А-Яа-яЁё])", tools_text, flags=re.I))
+        tool_positions = [m.start() for m in re.finditer(r"Товары", full_text, flags=re.I)]
+        tools_windows = []
+        for pos in tool_positions:
+            left = max(0, pos - 1800)
+            right = min(len(full_text), pos + 500)
+            window = full_text[left:right]
+            if re.search(r"Инструмент", window, flags=re.I):
+                tools_windows.append(window)
+        tools_text = " ... ".join(tools_windows[:3])
+        has_products_tool = bool(tools_windows)
         has_russia = bool(re.search(r"Россия", full_text, flags=re.I))
         program.update({
             "product_feed_tool_public": has_products_tool,
