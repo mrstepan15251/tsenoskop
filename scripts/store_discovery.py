@@ -32,8 +32,6 @@ GITHUB_HEADERS = {
 TIMEOUT = 25
 MAX_PROGRAMS = 100
 EXCLUDED_SLUGS = {"xcom-shop", "biggeek"}
-# Manually verified public candidates are always rechecked even when the
-# category listing is paginated, personalized, or omits some advertisers.
 SEED_PROGRAMS = [
     {"slug": "wishmaster", "name": "Wishmaster", "url": BASE + "/store/offers/wishmaster/"},
     {"slug": "hi-store-ru", "name": "Hi Store RU", "url": BASE + "/store/offers/hi-store-ru/"},
@@ -63,10 +61,23 @@ class AnchorParser(HTMLParser):
             self._parts = []
 
 
+def decode_html(response):
+    """Admitad sometimes labels UTF-8 pages with a legacy charset."""
+    raw = response.content
+    for encoding in ("utf-8-sig", response.apparent_encoding, response.encoding):
+        if not encoding:
+            continue
+        try:
+            return raw.decode(encoding), encoding
+        except (UnicodeDecodeError, LookupError):
+            pass
+    return raw.decode("utf-8", errors="replace"), "utf-8-replace"
+
+
 def get(url):
     response = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
     response.raise_for_status()
-    return response.text
+    return decode_html(response)[0]
 
 
 def canonical_program_url(href):
@@ -119,14 +130,17 @@ def inspect_program(program):
     try:
         response = requests.get(program["url"], headers=HEADERS, timeout=TIMEOUT)
         response.raise_for_status()
-        html = response.text
+        html, detected_encoding = decode_html(response)
         title_match = re.search(r"<title[^>]*>(.*?)</title>", html, flags=re.I | re.S)
         title = re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", title_match.group(1)))).strip() if title_match else ""
         full_text = unescape(re.sub(r"<[^>]+>", " ", html))
         full_text = re.sub(r"\s+", " ", full_text).strip()
-        has_products_label = bool(re.search(r"Товары", full_text, flags=re.I))
-        has_deeplink_label = bool(re.search(r"Deeplink", full_text, flags=re.I))
-        has_russia = bool(re.search(r"Россия", full_text, flags=re.I))
+        # Search both rendered text and source: some Admitad labels live in
+        # serialized page state and are not represented as visible text nodes.
+        searchable = html + " " + full_text
+        has_products_label = bool(re.search(r"Товары|товарн(?:ый|ые)\s+фид", searchable, flags=re.I))
+        has_deeplink_label = bool(re.search(r"Deeplink|Диплинк", searchable, flags=re.I))
+        has_russia = bool(re.search(r"Россия|Российская\s+Федерация|RU", full_text, flags=re.I))
         has_products_tool = has_products_label and has_deeplink_label
         program.update({
             "product_feed_tool_public": has_products_tool,
@@ -137,11 +151,23 @@ def inspect_program(program):
             "final_url": response.url,
             "html_bytes": len(response.content),
             "page_title": title[:180],
-            "debug_labels": {"products": has_products_label, "deeplink": has_deeplink_label, "russia": has_russia},
+            "debug_encoding": {
+                "detected": detected_encoding,
+                "declared": response.encoding,
+                "apparent": response.apparent_encoding,
+            },
+            "debug_labels": {
+                "products": has_products_label,
+                "deeplink": has_deeplink_label,
+                "russia": has_russia,
+                "utf8_products": "Товары" in html,
+                "utf8_russia": "Россия" in html,
+            },
         })
     except requests.RequestException as exc:
         program.update({"check": "error", "error_type": type(exc).__name__})
     return program
+
 
 def github_api(method, path, **kwargs):
     if not TOKEN:
@@ -155,13 +181,12 @@ def github_api(method, path, **kwargs):
     return response.json() if response.content else {}
 
 
-def publish_issue(candidates, total, errors):
+def publish_issue(candidates, total, errors, diagnostics):
     if not TOKEN:
         return "skipped_no_token"
     path = "/repos/" + REPOSITORY + "/issues"
     open_issues = github_api("GET", path, params={"state": "open", "per_page": 100})
     current = next((item for item in open_issues if item.get("title") == ISSUE_TITLE), None)
-
     lines = [
         "Еженедельный автоматический поиск магазинов для каталога «Ценоскоп».",
         "",
@@ -175,11 +200,18 @@ def publish_issue(candidates, total, errors):
     if candidates:
         for item in candidates:
             region = "Россия указана" if item.get("russia_publicly_listed") else "География не подтверждена"
-            lines.append(
-                f"- **[{item['name']}]({item['url']})** — товарный инструмент публично указан; {region}."
-            )
+            lines.append(f"- **[{item['name']}]({item['url']})** — товарный инструмент публично указан; {region}.")
     else:
         lines.append("В этот раз подходящих публичных карточек не найдено.")
+    lines += ["", "## Диагностика контрольных страниц", ""]
+    for item in diagnostics:
+        labels = item.get("debug_labels", {})
+        enc = item.get("debug_encoding", {})
+        lines.append(
+            f"- **{item['name']}**: HTTP {item.get('http_status')}; "
+            f"кодировка {enc.get('detected')}; Товары={labels.get('products')}; "
+            f"Deeplink={labels.get('deeplink')}; Россия={labels.get('russia')}."
+        )
     lines += [
         "",
         "## Важно",
@@ -209,8 +241,8 @@ def main():
     checked.sort(key=lambda item: (not item.get("product_feed_tool_public", False), item["name"].casefold()))
     candidates = [item for item in checked if item.get("product_feed_tool_public")]
     errors = sum(1 for item in checked if item.get("check") != "ok")
-    issue_result = publish_issue(candidates, len(programs), errors)
-
+    diagnostics = [item for item in checked if item.get("slug") in {seed["slug"] for seed in SEED_PROGRAMS}]
+    issue_result = publish_issue(candidates, len(programs), errors, diagnostics)
     report = {
         "category_url": CATEGORY_URL,
         "listing_pages_checked": pages,
@@ -220,7 +252,7 @@ def main():
         "page_errors": errors,
         "issue_sync": issue_result,
         "candidates": candidates,
-        "seed_diagnostics": [item for item in checked if item.get("slug") in {seed["slug"] for seed in SEED_PROGRAMS}],
+        "seed_diagnostics": diagnostics,
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -235,7 +267,7 @@ def main():
                 out.write(f"- [{item['name']}]({item['url']}) — товарный инструмент указан публично; ")
                 out.write("Россия указана.\n" if item.get("russia_publicly_listed") else "география не подтверждена.\n")
             out.write("\n> Доступность фида в личном кабинете и реальные цены требуют отдельной проверки.\n")
-    return 0 if not errors else 0
+    return 0
 
 
 if __name__ == "__main__":
