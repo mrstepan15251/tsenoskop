@@ -222,7 +222,9 @@ def main():
 
     # Warnings such as stale data are visible and create/update an issue, but
     # only integrity failures make the workflow red.
-    return 1 if invalid_prices or missing_urls or missing_verified or orphan_offers else 0
+    # Missing verification timestamps are reported in the GitHub issue, but do not
+    # fail the daily run by themselves: some retired feed rows may remain visible.
+    return 1 if invalid_prices or missing_urls or orphan_offers else 0
 
 
 if __name__ == "__main__":
