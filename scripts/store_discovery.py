@@ -135,17 +135,24 @@ def inspect_program(program):
         title = re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", title_match.group(1)))).strip() if title_match else ""
         full_text = unescape(re.sub(r"<[^>]+>", " ", html))
         full_text = re.sub(r"\s+", " ", full_text).strip()
-        # Search both rendered text and source: some Admitad labels live in
-        # serialized page state and are not represented as visible text nodes.
-        searchable = html + " " + full_text
-        has_products_label = bool(re.search(r"Товары|товарн(?:ый|ые)\s+фид", searchable, flags=re.I))
-        has_deeplink_label = bool(re.search(r"Deeplink|Диплинк", searchable, flags=re.I))
-        has_russia = bool(re.search(r"Россия|Российская\s+Федерация|RU", full_text, flags=re.I))
-        has_products_tool = has_products_label and has_deeplink_label
+        # Only trust labels inside the program's own tools/regions/categories
+        # sections; global page navigation contains unrelated labels.
+        tools_match = re.search(r"Инструменты(.*?)Категории", full_text, flags=re.I | re.S)
+        regions_match = re.search(r"Регионы(.*?)Инструменты", full_text, flags=re.I | re.S)
+        categories_match = re.search(r"Категории(.*?)Информация о партнерской программе", full_text, flags=re.I | re.S)
+        tools_text = tools_match.group(1) if tools_match else ""
+        regions_text = regions_match.group(1) if regions_match else ""
+        categories_text = categories_match.group(1) if categories_match else ""
+        has_products_label = bool(re.search(r"(?<![А-Яа-яЁё])Товары(?![А-Яа-яЁё])", tools_text, flags=re.I))
+        has_deeplink_label = bool(re.search(r"(?<![A-Za-z])Deeplink(?![A-Za-z])|Диплинк", tools_text, flags=re.I))
+        has_russia = bool(re.search(r"(?<![А-Яа-яЁё])Россия(?![А-Яа-яЁё])", regions_text, flags=re.I))
+        electronics_category = bool(re.search(r"Электроника и бытовая техника|Умный дом", categories_text, flags=re.I))
+        has_products_tool = has_products_label and has_deeplink_label and has_russia and electronics_category
         program.update({
             "product_feed_tool_public": has_products_tool,
             "russia_publicly_listed": has_russia,
-            "public_tools_excerpt": "Товары + Deeplink" if has_products_tool else "",
+            "electronics_category_public": electronics_category,
+            "public_tools_excerpt": "Товары + Deeplink" if has_products_label and has_deeplink_label else "",
             "check": "ok",
             "http_status": response.status_code,
             "final_url": response.url,
@@ -160,6 +167,10 @@ def inspect_program(program):
                 "products": has_products_label,
                 "deeplink": has_deeplink_label,
                 "russia": has_russia,
+                "electronics_category": electronics_category,
+                "tools_section_found": bool(tools_match),
+                "regions_section_found": bool(regions_match),
+                "categories_section_found": bool(categories_match),
                 "utf8_products": "Товары" in html,
                 "utf8_russia": "Россия" in html,
             },
