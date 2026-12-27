@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Autonomous AI developer: proposes one tested change as a PR; never writes production data."""
-import json, os, re, subprocess, sys, tempfile
+import base64, json, os, re, subprocess, sys, tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 import requests
@@ -18,15 +18,17 @@ def gh(method,path,**kwargs):
     if not r.ok: raise RuntimeError(f"GitHub API error {r.status_code}: {r.text[:600]}")
     return r.json() if r.content else {}
 
+def get_file(path):
+    data=gh("GET",f"/repos/{REPO}/contents/{path}",params={"ref":"main"})
+    return base64.b64decode(data["content"]).decode("utf-8")
+
 def context():
     tree=gh("GET",f"/repos/{REPO}/git/trees/main",params={"recursive":"1"})
     available={x["path"] for x in tree.get("tree",[]) if x.get("type")=="blob"}
     files={}
     for path in ["README.md","index.html","scripts/biggeek_import.py","scripts/catalog_agent.py","scripts/store_discovery.py"]:
         if path in available:
-            r=requests.get(f"https://raw.githubusercontent.com/{REPO}/main/{path}",timeout=30)
-            r.raise_for_status()
-            files[path]=r.text[:24000]
+            files[path]=get_file(path)[:24000]
     issues=gh("GET",f"/repos/{REPO}/issues",params={"state":"open","per_page":25})
     issue_data=[{"number":i["number"],"title":i["title"],"body":(i.get("body") or "")[:4000]} for i in issues if "pull_request" not in i]
     return {"repository":REPO,"files":files,"open_issues":issue_data,
