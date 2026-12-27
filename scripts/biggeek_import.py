@@ -167,7 +167,7 @@ def write_batch(items, gtin_map, brand_model_map, source_map):
 
 def main():
     parsed = urlparse(FEED_URL)
-    if parsed.scheme not in ("http", "https") or parsed.hostname != "export.admitad.ru":
+    if parsed.scheme not in ("http", "https") or parsed.hostname not in ("export.admitad.ru", "export.admitad.com"):
         raise RuntimeError("BIGGEEK feed host/protocol validation failed")
     # Admitad may provide an http download link; upgrade it before sending credentials.
     if parsed.scheme == "http":
